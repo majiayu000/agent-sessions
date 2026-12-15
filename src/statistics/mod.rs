@@ -25,6 +25,7 @@ pub(crate) fn decode(
     if agent == Agent::Codex
         && opts.accounting == AccountingPolicy::UsageStatistics
         && !opts.include.contains(EventKinds::MESSAGE)
+        && !opts.include.contains(EventKinds::CONTENT)
         && !opts.include.contains(EventKinds::TOOL_CALL)
         && !opts.include.contains(EventKinds::TOOL_RESULT)
         && let Ok(header::Object(header)) =

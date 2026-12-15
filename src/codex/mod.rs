@@ -225,7 +225,7 @@ pub(crate) fn parse(
                 .ok_or(LineErrorKind::MissingField("payload"))?;
             p.emit(2, Event::Usage(usage::response(payload, state)?));
         }
-        "user_message" if p.wants(EventKinds::MESSAGE) => {
+        "user_message" if p.wants(EventKinds::MESSAGE) || p.wants(EventKinds::CONTENT) => {
             if !state.codex_completed() {
                 crate::adapters::message(
                     Role::User,
