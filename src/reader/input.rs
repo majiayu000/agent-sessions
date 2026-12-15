@@ -22,7 +22,12 @@ pub(crate) fn read_record<R: BufRead>(
         if opts.stop_at_byte == Some(summary.bytes_read) {
             break;
         }
-        let buf = reader.fill_buf().map_err(StreamError::Io)?;
+        // Like BufRead::read_until, retry Interrupted in place: a partially
+        // collected (or drained) physical line must keep its bytes and budget.
+        let buf = match reader.fill_buf() {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            result => result.map_err(StreamError::Io)?,
+        };
         if buf.is_empty() {
             if let Some(expected) = opts.stop_at_byte
                 && summary.bytes_read < expected
