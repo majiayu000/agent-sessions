@@ -43,22 +43,34 @@ pub struct HistoryReader<R> {
     incomplete: bool,
     ended: bool,
 }
+fn validate_history_agent(agent: Agent) -> Result<(), ReadError> {
+    match agent {
+        Agent::ClaudeCode | Agent::Codex => Ok(()),
+        _ => Err(ReadError::InvalidOptions("unsupported history format")),
+    }
+}
+
+/// Only Claude Code and Codex have history readers. Unsupported formats
+/// fail before the file is opened, even when the history would be empty.
 pub fn read_history(
     agent: Agent,
     path: &Path,
     options: &HistoryOptions,
 ) -> Result<HistoryReader<BufReader<File>>, ReadError> {
+    validate_history_agent(agent)?;
     Ok(HistoryReader::new(
         agent,
         read_raw_file(path, &options.read)?,
         options,
     ))
 }
+/// Like read_history, validate the source format before reading any rows.
 pub fn read_history_from<R: BufRead>(
     agent: Agent,
     source: R,
     options: &HistoryOptions,
 ) -> Result<HistoryReader<R>, ReadError> {
+    validate_history_agent(agent)?;
     Ok(HistoryReader::new(
         agent,
         read_raw_from(source, &options.read)?,
