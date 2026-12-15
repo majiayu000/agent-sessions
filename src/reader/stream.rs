@@ -38,21 +38,22 @@ impl<R: BufRead> Iterator for SessionReader<R> {
                 }
             };
             self.summary.lines += 1;
-            let error = if record.too_long {
-                Some(LineErrorKind::TooLong)
-            } else if std::str::from_utf8(&record.bytes).is_err() {
-                Some(LineErrorKind::InvalidUtf8)
-            } else {
-                None
-            };
-            if let Some(kind) = error {
+            if record.too_long {
                 self.scratch = record.bytes;
-                return Some(Err(self.line_error(start, kind)));
+                return Some(Err(self.line_error(start, LineErrorKind::TooLong)));
             }
-            if record.bytes.iter().all(u8::is_ascii_whitespace) {
-                self.scratch = record.bytes;
-                self.checkpoint_record();
-                continue;
+            match std::str::from_utf8(&record.bytes) {
+                Err(_) => {
+                    self.scratch = record.bytes;
+                    return Some(Err(self.line_error(start, LineErrorKind::InvalidUtf8)));
+                }
+                // Match history/title readers without trimming nonblank records.
+                Ok(line) if line.trim().is_empty() => {
+                    self.scratch = record.bytes;
+                    self.checkpoint_record();
+                    continue;
+                }
+                Ok(_) => {}
             }
             let decoded = decode(self.agent, &record.bytes, &mut self.state, &self.opts);
             self.scratch = record.bytes;
