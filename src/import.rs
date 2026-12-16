@@ -123,24 +123,26 @@ impl From<LineErrorKind> for ImportError {
 }
 
 /// Import an immutable file prefix. Database sources use import_database instead.
+/// OpenCode exports keep their JSON Pointer provenance even under a `session`
+/// directory. A legacy storage entry contributes files from its sibling trees.
 /// The result must pass summary.is_supported() before claiming complete support.
 pub fn import_session(
     agent: Agent,
     path: &Path,
     opts: &ReadOptions,
 ) -> Result<SessionImport, ImportError> {
-    if agent == Agent::OpenCode
+    if agent == Agent::OpenHands {
+        return openhands::import(path, opts);
+    }
+    // A legacy session entry needs this path to find sibling storage trees.
+    // Keep the caller's options separately from the derived file prefix.
+    let legacy_opencode = (agent == Agent::OpenCode
         && path
             .parent()
             .and_then(Path::parent)
             .and_then(Path::file_name)
-            .is_some_and(|name| name == "session")
-    {
-        return opencode_files::import(path, opts);
-    }
-    if agent == Agent::OpenHands {
-        return openhands::import(path, opts);
-    }
+            .is_some_and(|name| name == "session"))
+    .then_some((path, opts));
     let file = File::open(path).map_err(ReadError::Io)?;
     let mut opts = opts.clone();
     if opts.stop_at_byte.is_none() {
@@ -149,9 +151,14 @@ pub fn import_session(
     if let (Some(end), Some(limit)) = (opts.stop_at_byte, opts.max_file_bytes)
         && end > limit
     {
+        // Before the document is available, keep the native-storage budget
+        // error on paths that may contain a legacy entry.
+        if legacy_opencode.is_some_and(|(_, options)| options.stop_at_byte.is_none()) {
+            return Err(StreamError::TooLarge { limit }.into());
+        }
         return Err(ReadError::TooLarge { limit }.into());
     }
-    import_session_from(agent, BufReader::new(file), &opts)
+    import_session_source(agent, BufReader::new(file), &opts, legacy_opencode)
 }
 /// Reads one native session/export. Patch-based sources are replayed before events
 /// are returned, so old text and rewound messages cannot masquerade as final text.
@@ -159,6 +166,15 @@ pub fn import_session_from<R: BufRead>(
     agent: Agent,
     source: R,
     opts: &ReadOptions,
+) -> Result<SessionImport, ImportError> {
+    import_session_source(agent, source, opts, None)
+}
+
+fn import_session_source<R: BufRead>(
+    agent: Agent,
+    source: R,
+    opts: &ReadOptions,
+    legacy_opencode: Option<(&Path, &ReadOptions)>,
 ) -> Result<SessionImport, ImportError> {
     opts.validate()?;
     if agent.streaming() && !matches!(agent, Agent::KimiCli | Agent::Pi | Agent::CodeBuddy) {
@@ -250,6 +266,15 @@ pub fn import_session_from<R: BufRead>(
         grok::import(&records, opts, &mut result)?;
     } else {
         let v = serde_json::from_slice::<Value>(&bytes).map_err(|_| LineErrorKind::InvalidJson)?;
+        // opencode export wraps the session in {info, messages}; a folder
+        // named session must not turn that export into a multi-file lookup.
+        if let Some((path, caller_opts)) = legacy_opencode
+            && v.get("id").is_some()
+            && v.get("info").is_none()
+            && v.get("messages").is_none()
+        {
+            return opencode_files::import(path, &v, caller_opts, result);
+        }
         document(agent, &v, opts, &mut result)?;
     }
     if result.summary.truncated_tail {
