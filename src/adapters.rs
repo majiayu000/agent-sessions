@@ -3,6 +3,7 @@ use crate::parser::{Parsed, State, required, string};
 use crate::*;
 use jiff::Timestamp;
 use serde_json::Value;
+mod cline_cli;
 mod cursor;
 mod qoder;
 mod timestamps;
@@ -300,7 +301,13 @@ pub(crate) fn gemini_usage(
     );
     Ok(())
 }
-fn api_tools(content: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
+#[derive(Clone, Copy)]
+enum ApiFormat {
+    Standard,
+    ClineCli,
+}
+
+fn api_tools(content: &Value, p: &mut Parsed, format: ApiFormat) -> Result<(), LineErrorKind> {
     if !p.wants(EventKinds::TOOL_CALL) && !p.wants(EventKinds::TOOL_RESULT) {
         return Ok(());
     }
@@ -318,14 +325,22 @@ fn api_tools(content: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
                     p,
                 );
             }
-            Some("tool_result") if p.wants(EventKinds::TOOL_RESULT) => result(
-                string(b, "tool_use_id"),
-                b.get("content")
-                    .ok_or(LineErrorKind::MissingField("tool_result.content"))?,
-                b.get("is_error").and_then(Value::as_bool),
-                3 + i,
-                p,
-            )?,
+            Some("tool_result") if p.wants(EventKinds::TOOL_RESULT) => {
+                if matches!(format, ApiFormat::ClineCli)
+                    && let Some(structured) = cline_cli::structured_result(b)
+                {
+                    p.emit(3 + i, Event::ToolResult(structured));
+                } else {
+                    result(
+                        string(b, "tool_use_id"),
+                        b.get("content")
+                            .ok_or(LineErrorKind::MissingField("tool_result.content"))?,
+                        b.get("is_error").and_then(Value::as_bool),
+                        3 + i,
+                        p,
+                    )?;
+                }
+            }
             _ => {}
         }
         if p.wants(EventKinds::TOOL_CALL)
@@ -355,6 +370,14 @@ fn api_tools(content: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
     Ok(())
 }
 pub(crate) fn api_message(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
+    api_message_with_format(v, p, ApiFormat::Standard)
+}
+
+fn api_message_with_format(
+    v: &Value,
+    p: &mut Parsed,
+    format: ApiFormat,
+) -> Result<(), LineErrorKind> {
     if !p.wants(EventKinds::MESSAGE)
         && !p.wants(EventKinds::CONTENT)
         && !p.wants(EventKinds::TOOL_CALL)
@@ -386,7 +409,7 @@ pub(crate) fn api_message(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind
     } else {
         p.unknown.push(format!("role:{role}"));
     }
-    api_tools(content, p)?;
+    api_tools(content, p, format)?;
     if p.wants(EventKinds::TOOL_CALL)
         && let Some(calls) = v.get("tool_calls").or_else(|| v.get("toolCalls"))
     {
@@ -447,54 +470,13 @@ pub(crate) fn parse(
         Agent::Hermes => api_message(v, p),
         Agent::ClineCli => {
             p.message_id = string(v, "id");
-            // CLI saves internal tool results as {query,result,success} entries,
-            // rather than Anthropic text blocks. Retain that native array intact.
-            let mut v = v.clone();
-            if p.wants(EventKinds::TOOL_RESULT)
-                && let Some(blocks) = v.get_mut("content").and_then(Value::as_array_mut)
-            {
-                let mut retained = Vec::new();
-                for (i, block) in blocks.drain(..).enumerate() {
-                    let structured = block.get("type").and_then(Value::as_str)
-                        == Some("tool_result")
-                        && block
-                            .get("content")
-                            .and_then(Value::as_array)
-                            .is_some_and(|rows| {
-                                !rows.is_empty()
-                                    && rows.iter().all(|r| {
-                                        r.get("success").and_then(Value::as_bool).is_some()
-                                            && r.get("result").is_some()
-                                    })
-                            });
-                    if structured {
-                        let output = &block["content"];
-                        let text = output
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .filter_map(|r| r.get("result").and_then(Value::as_str))
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        p.emit(
-                            3 + i,
-                            Event::ToolResult(ToolResult {
-                                call_id: string(&block, "tool_use_id"),
-                                is_error: block.get("is_error").and_then(Value::as_bool),
-                                text,
-                                output: Some(output.clone()),
-                            }),
-                        );
-                    } else {
-                        retained.push(block);
-                    }
-                }
-                *blocks = retained;
-            }
-            api_message(&v, p)?;
+            api_message_with_format(v, p, ApiFormat::ClineCli)?;
             if p.wants(EventKinds::USAGE)
-                && let Some(metrics) = v.get("metrics")
+                && let Some(metrics) = v.get("metrics").filter(|v| !v.is_null())
             {
+                if !metrics.is_object() {
+                    return Err(LineErrorKind::InvalidField("metrics".into()));
+                }
                 usage(
                     TokenCounts {
                         input: counter(metrics, "inputTokens")?,
@@ -689,7 +671,7 @@ fn anthropic_session(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(),
             v,
             p,
         )?;
-        api_tools(content, p)?;
+        api_tools(content, p, ApiFormat::Standard)?;
     }
     if p.wants(EventKinds::USAGE)
         && let Some(u) = m.get("usage").filter(|v| !v.is_null())
@@ -754,7 +736,7 @@ fn qwen(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKin
                         p,
                     )?;
                 }
-                api_tools(parts, p)?;
+                api_tools(parts, p, ApiFormat::Standard)?;
             }
             if let Some(u) = v.get("usageMetadata") {
                 gemini_usage(u, false, state.model.clone(), p.message_id.clone(), p)?;
