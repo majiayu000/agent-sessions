@@ -547,16 +547,13 @@ pub(crate) fn decode_record(
     opts: &ReadOptions,
     result: &mut SessionImport,
 ) -> Result<Option<Value>, ImportError> {
-    if record.bytes.iter().all(u8::is_ascii_whitespace) {
+    let line = std::str::from_utf8(&record.bytes).map_err(|_| StreamError::Line {
+        line_no: record.line_no,
+        byte_start: record.byte_start,
+        kind: LineErrorKind::InvalidUtf8,
+    })?;
+    if line.trim().is_empty() {
         return Ok(None);
-    }
-    if std::str::from_utf8(&record.bytes).is_err() {
-        return Err(StreamError::Line {
-            line_no: record.line_no,
-            byte_start: record.byte_start,
-            kind: LineErrorKind::InvalidUtf8,
-        }
-        .into());
     }
     match serde_json::from_slice(&record.bytes) {
         Ok(v) => Ok(Some(v)),
