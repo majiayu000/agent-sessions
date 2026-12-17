@@ -298,14 +298,16 @@ fn completed(payload: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
             )?;
         }
         "FunctionCallOutput" => {
-            crate::adapters::result(
-                string(item, "id"),
-                item.get("output")
-                    .ok_or(LineErrorKind::MissingField("output"))?,
-                None,
-                3,
-                p,
-            )?;
+            if p.wants(EventKinds::TOOL_RESULT) {
+                crate::adapters::result(
+                    string(item, "id"),
+                    item.get("output")
+                        .ok_or(LineErrorKind::MissingField("output"))?,
+                    None,
+                    3,
+                    p,
+                )?;
+            }
         }
         "FileChange" => {
             // The projected item retains changes, not the original apply_patch arguments.
@@ -332,7 +334,9 @@ fn completed(payload: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
             }
         }
         "CollabAgentToolCall" => {
-            crate::adapters::call(string(item, "id"), required(item, "tool")?, None, 3, p);
+            if p.wants(EventKinds::TOOL_CALL) {
+                crate::adapters::call(string(item, "id"), required(item, "tool")?, None, 3, p);
+            }
             crate::adapters::result(
                 string(item, "id"),
                 item,

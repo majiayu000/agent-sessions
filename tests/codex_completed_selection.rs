@@ -1,0 +1,79 @@
+use agent_sessions::{
+    Agent, CodexContentMode, Event, EventKinds, LineErrorKind, ReadOptions, StreamError, read_from,
+};
+use serde_json::{Value, json};
+use std::io::Cursor;
+
+fn item(value: Value) -> String {
+    json!({"type":"event_msg","payload":{"type":"item_completed","item":value}}).to_string()
+}
+
+fn options(include: EventKinds) -> ReadOptions {
+    ReadOptions {
+        include,
+        codex_content: CodexContentMode::CompletedItems,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn unselected_tool_fields_do_not_interrupt_a_message_read() {
+    let rows = [
+        item(json!({"type":"FunctionCallOutput","id":"f"})),
+        item(json!({"type":"CollabAgentToolCall","id":"c","status":"failed"})),
+        item(json!({"type":"AgentMessage","id":"a","content":[{"type":"Text","text":"keep"}]})),
+    ]
+    .join("\n");
+    let mut reader = read_from(
+        Agent::Codex,
+        Cursor::new(&rows),
+        &options(EventKinds::MESSAGE),
+    )
+    .unwrap();
+    let event = reader.next().unwrap().unwrap();
+    assert_eq!(event.location.line_no, 3);
+    assert!(matches!(event.value,Event::Message(m) if m.text=="keep"));
+    assert!(reader.next().is_none());
+    let summary = reader.finish();
+    assert!(summary.is_supported());
+    assert_eq!(summary.last_complete_byte, rows.len() as u64);
+}
+
+#[test]
+fn result_only_keeps_the_native_collaboration_result_without_a_call_name() {
+    let native = json!({"type":"CollabAgentToolCall","id":"c","status":"failed"});
+    let mut reader = read_from(
+        Agent::Codex,
+        Cursor::new(item(native.clone())),
+        &options(EventKinds::TOOL_RESULT),
+    )
+    .unwrap();
+    let event = reader.next().unwrap().unwrap();
+    assert_eq!(event.location.event_index, 4);
+    let Event::ToolResult(result) = event.value else {
+        panic!("expected a result")
+    };
+    assert_eq!(result.call_id.as_deref(), Some("c"));
+    assert_eq!(result.output, Some(native));
+    assert_eq!(result.is_error, Some(true));
+    assert!(reader.next().is_none());
+    assert!(reader.finish().is_supported());
+}
+
+#[test]
+fn selected_fields_remain_required() {
+    for (kind, selection, field) in [
+        ("FunctionCallOutput", EventKinds::TOOL_RESULT, "output"),
+        ("CollabAgentToolCall", EventKinds::TOOL_CALL, "tool"),
+    ] {
+        for include in [selection, EventKinds::ALL] {
+            let data = item(json!({"type":kind,"id":"example"}));
+            let mut reader = read_from(Agent::Codex, Cursor::new(data), &options(include)).unwrap();
+            assert!(
+                matches!(reader.next(),Some(Err(StreamError::Line{line_no:1,kind:LineErrorKind::MissingField(name),..})) if name==field)
+            );
+            assert!(reader.next().is_none());
+            assert_eq!(reader.finish().line_errors, 1);
+        }
+    }
+}
