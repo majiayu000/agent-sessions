@@ -1497,12 +1497,12 @@ fn zed(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
         return Ok(());
     };
     p.message_id = string(m, "id");
-    let content = m
+    let message_blocks = m
         .get("content")
         .and_then(Value::as_array)
         .ok_or(LineErrorKind::MissingField("content"))?;
     let mut prose = Vec::new();
-    for (slot, part) in content.iter().enumerate() {
+    for (slot, part) in message_blocks.iter().enumerate() {
         if let Some(text) = part.get("Text") {
             prose.push(text.clone());
         } else if let Some(mention) = part.get("Mention") {
@@ -1589,7 +1589,7 @@ fn zed(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
                     .into()
             };
             p.emit(
-                content.as_array().map_or(3, |v| v.len() + 3) + slot,
+                3 + message_blocks.len() + slot,
                 Event::ToolResult(ToolResult {
                     call_id: Some(id.clone()),
                     text,
@@ -1672,17 +1672,12 @@ fn antigravity(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
         );
-        if matches!(
-            v.get("status").and_then(Value::as_str),
-            Some("CORTEX_STEP_STATUS_DONE" | "CORTEX_STEP_STATUS_ERROR")
-        ) {
-            result(
-                id,
-                &output,
-                v.get("error").map(|_| true).or(Some(false)),
-                4,
-                p,
-            )?;
+        if let Some(status @ ("CORTEX_STEP_STATUS_DONE" | "CORTEX_STEP_STATUS_ERROR")) =
+            v.get("status").and_then(Value::as_str)
+        {
+            let failed = status == "CORTEX_STEP_STATUS_ERROR"
+                || v.get("error").is_some_and(|error| !error.is_null());
+            result(id, &output, Some(failed), 4, p)?;
         } else {
             p.ignored.push("antigravity:pending-tool".into());
         }
