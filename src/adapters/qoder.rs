@@ -1,4 +1,5 @@
 //! Qoder project/task JSONL: Claude-style messages plus Qoder SDK metadata entries.
+use super::anthropic::anthropic_message;
 use super::*;
 
 pub(super) fn qoder(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind> {
@@ -12,16 +13,17 @@ pub(super) fn qoder(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), 
     }
     match kind {
         "user" | "assistant" => {
-            let mut native = v.clone();
-            native["type"] = Value::String(kind.into());
-            if native.pointer("/message/role").is_none() {
-                native
-                    .get_mut("message")
-                    .and_then(Value::as_object_mut)
-                    .ok_or_else(|| LineErrorKind::InvalidField("message".into()))?
-                    .insert("role".into(), Value::String(kind.into()));
+            if !v.get("message").is_some_and(Value::is_object) {
+                return Err(LineErrorKind::InvalidField("message".into()));
             }
-            anthropic_session(&native, state, p)
+            let role = if kind == "user" {
+                Role::User
+            } else {
+                Role::Assistant
+            };
+            // The envelope already carries the canonical role. The shared
+            // message parser does not need a rewritten nested role or type.
+            anthropic_message(v, role, state, p)
         }
         "runtime-config" => {
             state.model = string(v, "model");
