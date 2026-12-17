@@ -282,7 +282,16 @@ pub(super) fn kimi(
         };
         let source = record_source(record);
         if v.get("role").is_some() {
-            parse_record(Agent::KimiCli, &v, &mut state, vec![source], opts, result)?;
+            // Plain context rows share the streaming reader's timestamp and ID rules.
+            let parsed = crate::parser::parse(
+                Agent::KimiCli,
+                &v,
+                &mut state,
+                opts.codex_usage,
+                opts.include,
+                opts.accounting,
+            )?;
+            append(parsed, &state, vec![source], result);
             continue;
         }
         if v.get("type").and_then(Value::as_str) == Some("metadata") {
