@@ -218,6 +218,7 @@ fn ledger(
         return Ok(());
     };
     for (usage_id, m) in metrics {
+        let usage_id = usage_id.replace('~', "~0").replace('/', "~1");
         let calls = m.get("token_usages").and_then(Value::as_array);
         for (i, u) in calls.into_iter().flatten().enumerate() {
             let mut p = Parsed {
