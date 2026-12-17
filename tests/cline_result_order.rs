@@ -1,0 +1,73 @@
+use agent_sessions::{Agent, Event, EventKinds, ImportSource, ReadOptions, import_session_from};
+use serde_json::json;
+use std::io::Cursor;
+
+#[test]
+fn mixed_cline_cli_results_keep_their_native_order() {
+    let first = json!([{"query":{},"result":"一","success":true}]);
+    let second = json!([{"query":{},"result":"two","success":true}]);
+    let snapshot = json!({"sessionId":"s","messages":[{"id":"r","role":"user","content":[
+        {"type":"tool_result","tool_use_id":"a","content":first},
+        {"type":"tool_result","tool_use_id":"b","content":second},
+        {"type":"tool_result","tool_use_id":"c","content":"three","is_error":true}
+    ]}]});
+    for include in [EventKinds::ALL, EventKinds::TOOL_RESULT] {
+        let imported = import_session_from(
+            Agent::ClineCli,
+            Cursor::new(snapshot.to_string()),
+            &ReadOptions {
+                include,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(imported.summary.is_supported());
+        let results: Vec<_> = imported
+            .events
+            .iter()
+            .filter_map(|event| {
+                assert_eq!(event.message_id.as_deref(), Some("r"));
+                assert_eq!(
+                    event.sources,
+                    [ImportSource::JsonPointer("/messages/0".into())]
+                );
+                match &event.value {
+                    Event::ToolResult(result) => Some(result),
+                    _ => None,
+                }
+            })
+            .collect();
+        assert_eq!(
+            results
+                .iter()
+                .map(|r| (r.call_id.as_deref(), r.text.as_str()))
+                .collect::<Vec<_>>(),
+            [(Some("a"), "一"), (Some("b"), "two"), (Some("c"), "three")]
+        );
+        assert_eq!(results[0].output.as_ref(), Some(&first));
+        assert_eq!(results[1].output.as_ref(), Some(&second));
+        assert_eq!(results[2].is_error, Some(true));
+    }
+}
+
+#[test]
+fn cline_ide_does_not_inherit_cli_only_result_shapes() {
+    let result = json!([{"role":"user","content":[
+        {"type":"tool_result","tool_use_id":"a","content":[{"query":{},"result":"a","success":true}]}
+    ]}]);
+    for agent in [Agent::Cline, Agent::RooCode] {
+        let imported = import_session_from(
+            agent,
+            Cursor::new(result.to_string()),
+            &ReadOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(imported.summary.unknown_types["content:untyped"], 1);
+        assert!(
+            imported
+                .events
+                .iter()
+                .any(|e| matches!(&e.value, Event::ToolResult(r) if r.text.is_empty()))
+        );
+    }
+}

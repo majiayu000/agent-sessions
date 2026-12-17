@@ -92,7 +92,9 @@ pub(super) fn import(path: &Path, opts: &ReadOptions) -> Result<SessionImport, I
         parse_event(&event, &mut p)?;
         append(p, &state, vec![source(&path, "")], &mut result);
     }
-    ledger(&base, &state_path, opts, &state, &mut result)?;
+    if opts.include.contains(EventKinds::USAGE) {
+        ledger(&base, &state_path, opts, &state, &mut result)?;
+    }
     result.summary.last_complete_byte = 0;
     result.summary.status = ReadStatus::Complete;
     Ok(result)
