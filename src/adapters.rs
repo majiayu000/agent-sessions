@@ -138,6 +138,16 @@ pub(crate) fn message(
     native: &Value,
     p: &mut Parsed,
 ) -> Result<(), LineErrorKind> {
+    message_with_parent(role, content, native, None, p)
+}
+
+fn message_with_parent(
+    role: Role,
+    content: &Value,
+    native: &Value,
+    parent: Option<&str>,
+    p: &mut Parsed,
+) -> Result<(), LineErrorKind> {
     if !p.wants(EventKinds::MESSAGE) && !p.wants(EventKinds::CONTENT) {
         return Ok(());
     }
@@ -153,7 +163,10 @@ pub(crate) fn message(
                 "isMeta",
             )?,
             is_sidechain: crate::parser::flag(native.get("isSidechain"), "isSidechain")?,
-            parent_id: string(native, "parentUuid").or_else(|| string(native, "parentId")),
+            parent_id: parent
+                .map(str::to_owned)
+                .or_else(|| string(native, "parentUuid"))
+                .or_else(|| string(native, "parentId")),
         }),
     );
     Ok(())
@@ -410,8 +423,11 @@ fn api_message_with_format(
         p.unknown.push(format!("role:{role}"));
     }
     api_tools(content, p, format)?;
+    let calls = ["tool_calls", "toolCalls"]
+        .into_iter()
+        .find_map(|key| v.get(key).filter(|calls| !calls.is_null()));
     if p.wants(EventKinds::TOOL_CALL)
-        && let Some(calls) = v.get("tool_calls").or_else(|| v.get("toolCalls"))
+        && let Some(calls) = calls
     {
         for (i, c) in calls
             .as_array()
@@ -444,10 +460,7 @@ fn api_message_with_format(
         if let Some(data) = v.get(key).filter(|v| !v.is_null()) {
             let slot = 3
                 + content.as_array().map_or(0, Vec::len)
-                + v.get("tool_calls")
-                    .or_else(|| v.get("toolCalls"))
-                    .and_then(Value::as_array)
-                    .map_or(0, Vec::len)
+                + calls.and_then(Value::as_array).map_or(0, Vec::len)
                 + i;
             native_content(Role::parse(role), key, data, slot, p);
         }
@@ -493,7 +506,7 @@ pub(crate) fn parse(
             }
             Ok(())
         }
-        Agent::OpenCode => opencode(v, state, p),
+        Agent::OpenCode => opencode(agent, v, state, p),
         Agent::ZCode => {
             let mut native = v.clone();
             if let Some(parts) = native.get_mut("parts").and_then(Value::as_array_mut) {
@@ -506,7 +519,7 @@ pub(crate) fn parse(
                     }
                 });
             }
-            opencode(&native, state, p)
+            opencode(agent, &native, state, p)
         }
         Agent::Zed => zed(v, p),
         Agent::Antigravity => antigravity(v, p),
@@ -1165,7 +1178,12 @@ fn gemini(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorK
     }
     Ok(())
 }
-fn opencode(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind> {
+fn opencode(
+    agent: Agent,
+    v: &Value,
+    state: &mut State,
+    p: &mut Parsed,
+) -> Result<(), LineErrorKind> {
     let info = v.get("info").ok_or(LineErrorKind::MissingField("info"))?;
     let role = required(info, "role")?;
     p.message_id = string(info, "id");
@@ -1181,52 +1199,32 @@ fn opencode(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErro
         .get("parts")
         .and_then(Value::as_array)
         .ok_or(LineErrorKind::MissingField("parts"))?;
+    let mut text = Vec::new();
     for (i, b) in blocks.iter().enumerate() {
-        if let Some(
-            kind @ ("step-start" | "step-finish" | "snapshot" | "patch" | "subtask" | "agent"
-            | "retry" | "compaction"),
-        ) = b.get("type").and_then(Value::as_str)
-        {
-            if matches!(kind, "patch" | "subtask" | "compaction" | "snapshot") {
+        match b.get("type").and_then(Value::as_str) {
+            Some(kind @ ("patch" | "subtask" | "compaction" | "snapshot")) => {
                 native_content(Role::parse(role), kind, b, 3 + i, p);
-            } else {
+            }
+            Some(kind @ ("step-start" | "step-finish" | "agent" | "retry")) => {
                 p.ignored.push(format!("part:{kind}"));
             }
+            Some("tool") => {}
+            _ => text.push(b.clone()),
         }
     }
-    let text = Value::Array(
-        blocks
-            .iter()
-            .filter(|b| {
-                !matches!(
-                    b.get("type").and_then(Value::as_str),
-                    Some(
-                        "tool"
-                            | "step-start"
-                            | "step-finish"
-                            | "snapshot"
-                            | "patch"
-                            | "subtask"
-                            | "agent"
-                            | "retry"
-                            | "compaction"
-                    )
-                )
-            })
-            .cloned()
-            .collect(),
-    );
     if let Some(role) = Role::parse(role) {
-        message(role, &text, info, p)?;
+        // A reply points to a message. Session-level parentID only marks a sidechain.
+        let parent = info
+            .get("parentID")
+            .filter(|_| agent == Agent::OpenCode && role == Role::Assistant)
+            .and_then(Value::as_str);
+        message_with_parent(role, &Value::Array(text), info, parent, p)?;
     } else {
         p.unknown.push(format!("role:{role}"));
     }
-    for (i, b) in blocks
-        .iter()
-        .enumerate()
-        .filter(|(_, b)| b.get("type").and_then(Value::as_str) == Some("tool"))
-    {
-        if !p.wants(EventKinds::TOOL_CALL) && !p.wants(EventKinds::TOOL_RESULT) {
+    let want_tools = p.wants(EventKinds::TOOL_CALL) || p.wants(EventKinds::TOOL_RESULT);
+    for (i, b) in blocks.iter().enumerate() {
+        if !want_tools || b.get("type").and_then(Value::as_str) != Some("tool") {
             continue;
         }
         let s = b
