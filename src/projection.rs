@@ -192,7 +192,9 @@ pub fn project_transcript(agent: Agent, v: &Value) -> TranscriptProjection {
                     _ => None,
                 };
                 if let Some((role, allowed)) = selection {
-                    candidate = Some((role, text(p.get("content"), allowed, false)));
+                    // Plain strings need an explicit message; legacy items require text blocks.
+                    let strings = ty == Some("message");
+                    candidate = Some((role, text(p.get("content"), allowed, strings)));
                 }
             }
             _ => {}
