@@ -5,8 +5,12 @@ pub(super) fn cursor(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
     p.message_id = string(v, "bubbleId");
     // Bubbles rebuilt from agent conversation state store `createdAt: ""`.
     let created = v.get("createdAt").filter(|t| t.as_str() != Some(""));
-    p.at = if created.is_some_and(Value::is_string) {
-        crate::parser::timestamp(v)?
+    // Parse the selected Cursor field, not a generic timestamp alias.
+    p.at = if let Some(text) = created.and_then(Value::as_str) {
+        Some(
+            crate::parser::timestamp_parts(None, Some(text))
+                .ok_or_else(|| LineErrorKind::InvalidField("timestamp".into()))?,
+        )
     } else {
         millis(created)?
     };
