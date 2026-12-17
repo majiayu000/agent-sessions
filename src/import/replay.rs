@@ -266,7 +266,8 @@ pub(super) fn kimi(
     records: &[RawRecord],
     opts: &ReadOptions,
     result: &mut SessionImport,
-) -> Result<(), ImportError> {
+) -> Result<std::ops::Range<usize>, ImportError> {
+    let start = result.events.len();
     let mut state = State::default();
     let mut text = String::new();
     let mut text_sources = Vec::new();
@@ -446,17 +447,19 @@ pub(super) fn kimi(
     flush_text(&mut text, &mut text_sources, &mut at, opts, result)?;
     flush_call(&mut call, opts, result)?;
     super::kimi_v2::fold(journal, opts, result)?;
+    // Only this frame's direct messages belong to its caller. A descendant
+    // may have a different parent or no recorded parent at all.
+    let direct = start..result.events.len();
     for (_, (parent, records)) in subagents {
-        let start = result.events.len();
-        kimi(&records, opts, result)?;
-        for e in &mut result.events[start..] {
+        let child = kimi(&records, opts, result)?;
+        for e in &mut result.events[child] {
             if let Event::Message(m) = &mut e.value {
                 m.is_sidechain = true;
                 m.parent_id = parent.clone();
             }
         }
     }
-    Ok(())
+    Ok(direct)
 }
 
 /// Resolve Pi's current leaf, context edits and newest compaction. The streaming
