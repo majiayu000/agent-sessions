@@ -870,7 +870,7 @@ fn cursor_observed_iso_timestamp_and_tool_former_payload() {
         ),
         (
             "bubbleId:c:a",
-            json!({"bubbleId":"a","type":2,"text":"answer","createdAt":"2026-01-01T00:00:00.123Z","toolFormerData":{"toolCallId":"t","status":"completed","name":"read_file","rawArgs":"{\"path\":\"demo\"}","result":"done"}}),
+            json!({"bubbleId":"a","type":2,"text":"answer","timestamp":"2026-01-01T00:00:00.999Z","created_at":null,"createdAt":"2026-01-01T00:00:00.123Z","toolFormerData":{"toolCallId":"t","status":"completed","name":"read_file","rawArgs":"{\"path\":\"demo\"}","result":"done"}}),
         ),
     ] {
         c.execute(
