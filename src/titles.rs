@@ -3,6 +3,7 @@ use crate::{Agent, RawReadOptions, Roots, StreamError, read_raw_from};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     fs::{self, File},
     io::{self, BufReader, Read},
@@ -162,9 +163,13 @@ fn invalid(path: &Path, error: serde_json::Error) -> io::Error {
     )
 }
 #[derive(Deserialize)]
-struct CodexTitle {
-    id: String,
-    thread_name: String,
+struct CodexTitle<'a> {
+    // Unescaped index strings can borrow the current record. Escapes still
+    // deserialize to owned text, preserving decoded matching and titles.
+    #[serde(borrow)]
+    id: Cow<'a, str>,
+    #[serde(borrow)]
+    thread_name: Cow<'a, str>,
 }
 fn codex(
     path: &Path,
@@ -207,7 +212,7 @@ fn codex(
         if std::str::from_utf8(&record.bytes).is_ok_and(|s| s.trim().is_empty()) {
             continue;
         }
-        let row: CodexTitle = match serde_json::from_slice(&record.bytes) {
+        let row: CodexTitle<'_> = match serde_json::from_slice(&record.bytes) {
             Ok(row) => row,
             Err(_) => {
                 result.record_error(
@@ -226,9 +231,9 @@ fn codex(
                 continue;
             }
         };
-        if ids.contains(row.id.as_str()) && !row.thread_name.trim().is_empty() {
+        if ids.contains(row.id.as_ref()) && !row.thread_name.trim().is_empty() {
             result.titles.insert(
-                row.id,
+                row.id.into_owned(),
                 SessionTitle {
                     text: row.thread_name.trim().into(),
                     origin: SessionTitleOrigin::SourceTitle,
