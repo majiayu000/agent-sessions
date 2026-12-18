@@ -267,7 +267,8 @@ pub(super) fn kimi(
     records: &[RawRecord],
     opts: &ReadOptions,
     result: &mut SessionImport,
-) -> Result<(), ImportError> {
+) -> Result<std::ops::Range<usize>, ImportError> {
+    let start = result.events.len();
     let mut state = State::default();
     let mut text = String::new();
     let mut text_sources = Vec::new();
@@ -282,7 +283,16 @@ pub(super) fn kimi(
         };
         let source = record_source(record);
         if v.get("role").is_some() {
-            parse_record(Agent::KimiCli, &v, &mut state, vec![source], opts, result)?;
+            // Plain context rows share the streaming reader's timestamp and ID rules.
+            let parsed = crate::parser::parse(
+                Agent::KimiCli,
+                &v,
+                &mut state,
+                opts.codex_usage,
+                opts.include,
+                opts.accounting,
+            )?;
+            append(parsed, &state, vec![source], result);
             continue;
         }
         if v.get("type").and_then(Value::as_str) == Some("metadata") {
@@ -447,17 +457,19 @@ pub(super) fn kimi(
     flush_text(&mut text, &mut text_sources, &mut at, opts, result)?;
     flush_call(&mut call, opts, result)?;
     super::kimi_v2::fold(journal, opts, result)?;
+    // Only this frame's direct messages belong to its caller. A descendant
+    // may have a different parent or no recorded parent at all.
+    let direct = start..result.events.len();
     for (_, (parent, records)) in subagents {
-        let start = result.events.len();
-        kimi(&records, opts, result)?;
-        for e in &mut result.events[start..] {
+        let child = kimi(&records, opts, result)?;
+        for e in &mut result.events[child] {
             if let Event::Message(m) = &mut e.value {
                 m.is_sidechain = true;
                 m.parent_id = parent.clone();
             }
         }
     }
-    Ok(())
+    Ok(direct)
 }
 
 /// Resolve Pi's current leaf, context edits and newest compaction. The streaming
@@ -542,11 +554,13 @@ pub(super) fn pi(
         p.ignored.clear();
         append(p, &state, row.sources.clone(), result);
     }
+    let mut boundary = None;
     if let Some(compaction) = path
         .iter()
         .rposition(|i| rows[*i].value["type"] == "compaction")
     {
         let index = path[compaction];
+        boundary = Some(index);
         let kept = if linear {
             let first = rows[index].value["firstKeptEntryIndex"]
                 .as_u64()
@@ -560,7 +574,12 @@ pub(super) fn pi(
         };
         let mut active = vec![index];
         if let Some(kept) = kept {
-            active.extend_from_slice(&path[kept..compaction]);
+            // Pi snapshots the current system prompt at the boundary. Replaying
+            // pre-boundary system rows would restore superseded instructions.
+            active.extend(path[kept..compaction].iter().copied().filter(|&i| {
+                let row = &rows[i].value;
+                !(row["type"] == "message" && row["message"]["role"] == "system")
+            }));
         }
         active.extend_from_slice(&path[compaction + 1..]);
         path = active;
@@ -609,6 +628,34 @@ pub(super) fn pi(
             opts.accounting,
         )?;
         p.events.retain(|(_, e)| !matches!(e, Event::Usage(_)));
+        if v["type"] == "compaction" && p.wants(EventKinds::MESSAGE) {
+            if Some(i) != boundary {
+                // A retained older compaction is still native content, but
+                // only the latest contributes a summary to active context.
+                p.events.retain(|(_, e)| !matches!(e, Event::Message(_)));
+            } else if let Some(system) = v.get("systemMessage").filter(|s| !s.is_null()) {
+                if system["role"] != "system" {
+                    return Err(invalid("systemMessage.role").into());
+                }
+                let content = system
+                    .get("content")
+                    .ok_or_else(|| invalid("systemMessage.content"))?;
+                // The complete checkpoint already lives in compaction Content.
+                // Slot 0 puts its text before the summary (slot 1).
+                let (text, text_segments) = crate::adapters::parts(content, &mut p, None)?;
+                p.emit(
+                    0,
+                    Event::Message(Message {
+                        role: Role::System,
+                        text,
+                        text_segments,
+                        is_meta: false,
+                        is_sidechain: false,
+                        parent_id: string(&v, "parentId"),
+                    }),
+                );
+            }
+        }
         append(p, &state, sources, result);
     }
     Ok(())
