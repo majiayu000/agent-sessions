@@ -5,18 +5,32 @@ use super::{ToolResult, Value, string};
 pub(super) fn structured_result(block: &Value) -> Option<ToolResult> {
     let output = block.get("content")?;
     let rows = output.as_array()?;
-    if rows.is_empty()
-        || !rows
-            .iter()
-            .all(|r| r.get("success").is_some_and(Value::is_boolean) && r.get("result").is_some())
-    {
+    if rows.is_empty() {
         return None;
     }
-    let text = rows
+    let mut bytes = 0;
+    let mut strings: usize = 0;
+    for row in rows {
+        if !row.get("success").is_some_and(Value::is_boolean) {
+            return None;
+        }
+        if let Some(text) = row.get("result")?.as_str() {
+            bytes += text.len();
+            strings += 1;
+        }
+    }
+    // Size the final text once without collecting references to every row.
+    let mut text = String::with_capacity(bytes + strings.saturating_sub(1));
+    let mut strings = rows
         .iter()
-        .filter_map(|r| r.get("result").and_then(Value::as_str))
-        .collect::<Vec<_>>()
-        .join("\n");
+        .filter_map(|row| row.get("result").and_then(Value::as_str));
+    if let Some(first) = strings.next() {
+        text.push_str(first);
+        for next in strings {
+            text.push('\n');
+            text.push_str(next);
+        }
+    }
     Some(ToolResult {
         call_id: string(block, "tool_use_id"),
         is_error: block.get("is_error").and_then(Value::as_bool),

@@ -71,3 +71,31 @@ fn cline_ide_does_not_inherit_cli_only_result_shapes() {
         );
     }
 }
+
+#[test]
+fn cline_cli_join_preserves_empty_strings_and_skips_non_strings() {
+    let rows = json!([
+        {"result":"","success":true},
+        {"result":"日本","success":false},
+        {"result":{"structured":true},"success":true},
+        {"result":null,"success":true},
+        {"result":"","success":true}
+    ]);
+    let snapshot = json!({"sessionId":"s","messages":[{"id":"r","role":"user","content":[
+        {"type":"tool_result","tool_use_id":"a","content":rows}
+    ]}]});
+    let imported = import_session_from(
+        Agent::ClineCli,
+        Cursor::new(snapshot.to_string()),
+        &ReadOptions {
+            include: EventKinds::TOOL_RESULT,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(imported.events.len(), 1);
+    assert!(
+        matches!(&imported.events[0].value, Event::ToolResult(result)
+        if result.text == "\n日本\n" && result.output.as_ref() == Some(&rows))
+    );
+}
