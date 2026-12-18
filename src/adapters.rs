@@ -44,10 +44,21 @@ pub(crate) fn native_content(
         p.ignored.push(format!("content:{kind}"));
     }
 }
+type PartText = fn(&Value) -> Option<&str>;
+
 pub(crate) fn parts(
     parts: &Value,
     p: &mut Parsed,
     role: Option<Role>,
+) -> Result<(String, Vec<std::ops::Range<usize>>), LineErrorKind> {
+    project_parts(parts, p, role, None)
+}
+
+fn project_parts(
+    parts: &Value,
+    p: &mut Parsed,
+    role: Option<Role>,
+    additional_text: Option<PartText>,
 ) -> Result<(String, Vec<std::ops::Range<usize>>), LineErrorKind> {
     if let Some(text) = parts.as_str() {
         return Ok((text.into(), std::iter::once(0..text.len()).collect()));
@@ -61,7 +72,10 @@ pub(crate) fn parts(
     let mut body = String::new();
     let mut segments = Vec::new();
     for (i, b) in blocks.iter().enumerate() {
-        if let Some(text) = b.as_str() {
+        if let Some(text) = b
+            .as_str()
+            .or_else(|| additional_text.and_then(|get| get(b)))
+        {
             if !segments.is_empty() {
                 body.push('\n');
             }
@@ -203,17 +217,28 @@ pub(crate) fn result(
     slot: usize,
     p: &mut Parsed,
 ) -> Result<(), LineErrorKind> {
+    project_result(id, output, error, slot, p, None)
+}
+
+fn project_result(
+    id: Option<String>,
+    output: &Value,
+    error: Option<bool>,
+    slot: usize,
+    p: &mut Parsed,
+    additional_text: Option<PartText>,
+) -> Result<(), LineErrorKind> {
     if !p.wants(EventKinds::TOOL_RESULT) {
         return Ok(());
     }
     let text = if output.is_string() || output.is_array() || output.is_null() {
-        parts(output, p, None)?.0
+        project_parts(output, p, None, additional_text)?.0
     } else {
         output
             .get("text")
             .or_else(|| output.get("content"))
             .filter(|v| v.is_string() || v.is_array())
-            .map(|v| parts(v, p, None))
+            .map(|v| project_parts(v, p, None, additional_text))
             .transpose()?
             .map(|v| v.0)
             .unwrap_or_default()
@@ -1032,6 +1057,16 @@ fn copilot(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineError
     }
     Ok(())
 }
+fn gemini_function_response_text(part: &Value) -> Option<&str> {
+    // The Gemini CLI stores tool output/error in function response parts.
+    // Only project a string; the result event still keeps the original parts.
+    let response = part.pointer("/functionResponse/response")?;
+    response
+        .get("output")
+        .and_then(Value::as_str)
+        .or_else(|| response.get("error").and_then(Value::as_str))
+}
+
 fn gemini(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind> {
     p.message_id = string(v, "id");
     let kind = required(v, "type")?;
@@ -1069,7 +1104,7 @@ fn gemini(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorK
                         );
                     }
                     if let Some(r) = c.get("result").filter(|r| !r.is_null()) {
-                        result(
+                        project_result(
                             string(c, "id"),
                             r,
                             c.get("status")
@@ -1077,6 +1112,7 @@ fn gemini(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorK
                                 .map(|s| s == "error"),
                             4 + 2 * i,
                             p,
+                            Some(gemini_function_response_text),
                         )?;
                     }
                 }

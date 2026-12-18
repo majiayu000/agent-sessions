@@ -201,7 +201,7 @@ fn gemini_jsonl_replays_content_tool_patches_reorder_removal_and_rewind() {
             json!({"id":"removed","type":"user","content":"removed"}),
             json!({"$patch":{"updates":[{"id":"a","content":[{"text":"new"}],"toolCalls":[{"id":"t","result":[{"text":"done"}]}]}],"removeIds":["removed"],"orderIds":["u","a"]}}),
             json!({"id":"rewound","type":"gemini","content":"rewound"}),
-            json!({"$rewindTo":"a"}),
+            json!({"$rewindTo":"rewound"}),
         ],
         &ReadOptions::default(),
     );
@@ -223,6 +223,76 @@ fn gemini_jsonl_replays_content_tool_patches_reorder_removal_and_rewind() {
             .any(|e| matches!(&e.value,Event::ToolResult(r) if r.text=="done"))
     );
 }
+#[test]
+fn gemini_rewind_removes_target_tools_and_usage_before_replacement() {
+    let result = lines(
+        Agent::GeminiCli,
+        &[
+            json!({"sessionId":"g","projectHash":"p"}),
+            json!({"id":"opening","type":"user","content":"keep me"}),
+            json!({"id":"removed","type":"gemini","content":"discard me","toolCalls":[{"id":"t","name":"read","args":{},"result":[{"text":"discard tool result"}]}],"tokens":{"input":8,"output":4}}),
+            json!({"id":"after","type":"user","content":"discard tail"}),
+            json!({"$rewindTo":"removed"}),
+            json!({"id":"replacement","type":"gemini","content":"keep replacement"}),
+        ],
+        &ReadOptions::default(),
+    );
+    assert!(result.summary.is_supported());
+    assert_eq!(
+        texts(&result),
+        vec![
+            (Role::User, "keep me"),
+            (Role::Assistant, "keep replacement")
+        ]
+    );
+    assert!(result.events.iter().all(|event| !matches!(
+        &event.value,
+        Event::ToolCall(_) | Event::ToolResult(_) | Event::Usage(_)
+    )));
+    let replacement = result
+        .events
+        .iter()
+        .find(|event| event.message_id.as_deref() == Some("replacement"))
+        .unwrap();
+    let [ImportSource::Record(location)] = replacement.sources.as_slice() else {
+        panic!("expected replacement provenance");
+    };
+    assert_eq!(location.line_no, 6);
+    assert_eq!(result.summary.ignored_types["gemini:rewind"], 1);
+}
+
+#[test]
+fn gemini_rewind_from_first_message_leaves_no_messages() {
+    let result = lines(
+        Agent::GeminiCli,
+        &[
+            json!({"sessionId":"g","projectHash":"p"}),
+            json!({"id":"opening","type":"user","content":"discard opening"}),
+            json!({"id":"next","type":"gemini","content":"discard tail"}),
+            json!({"$rewindTo":"opening"}),
+        ],
+        &ReadOptions::default(),
+    );
+    assert!(result.summary.is_supported());
+    assert!(texts(&result).is_empty());
+}
+
+#[test]
+fn gemini_rewind_unknown_id_clears_available_tail() {
+    let result = lines(
+        Agent::GeminiCli,
+        &[
+            json!({"sessionId":"g","projectHash":"p"}),
+            json!({"id":"opening","type":"user","content":"discard opening"}),
+            json!({"$rewindTo":"missing"}),
+            json!({"id":"replacement","type":"user","content":"new opening"}),
+        ],
+        &ReadOptions::default(),
+    );
+    assert!(result.summary.is_supported());
+    assert_eq!(texts(&result), vec![(Role::User, "new opening")]);
+}
+
 #[test]
 fn gemini_checkpoint_replaces_history_and_unknown_patch_is_visible() {
     let result = lines(

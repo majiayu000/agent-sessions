@@ -98,7 +98,8 @@ pub(super) fn gemini(
                 .iter()
                 .position(|r: &NativeMessage| r.value.get("id").and_then(Value::as_str) == Some(id))
             {
-                rows.truncate(index + 1);
+                // Gemini writes the first removed message ID, not the last kept one.
+                rows.truncate(index);
             } else {
                 rows.clear();
             }
