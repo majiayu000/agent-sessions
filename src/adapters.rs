@@ -3,11 +3,13 @@ use crate::parser::{Parsed, State, required, string};
 use crate::*;
 use jiff::Timestamp;
 use serde_json::Value;
+mod anthropic;
 mod cline_cli;
 mod cursor;
 mod qoder;
 mod timestamps;
 mod workbuddy;
+use anthropic::anthropic_session;
 use cursor::cursor;
 use qoder::qoder;
 pub(crate) use timestamps::{millis, seconds};
@@ -42,10 +44,21 @@ pub(crate) fn native_content(
         p.ignored.push(format!("content:{kind}"));
     }
 }
+type PartText = fn(&Value) -> Option<&str>;
+
 pub(crate) fn parts(
     parts: &Value,
     p: &mut Parsed,
     role: Option<Role>,
+) -> Result<(String, Vec<std::ops::Range<usize>>), LineErrorKind> {
+    project_parts(parts, p, role, None)
+}
+
+fn project_parts(
+    parts: &Value,
+    p: &mut Parsed,
+    role: Option<Role>,
+    additional_text: Option<PartText>,
 ) -> Result<(String, Vec<std::ops::Range<usize>>), LineErrorKind> {
     if let Some(text) = parts.as_str() {
         return Ok((text.into(), std::iter::once(0..text.len()).collect()));
@@ -59,7 +72,10 @@ pub(crate) fn parts(
     let mut body = String::new();
     let mut segments = Vec::new();
     for (i, b) in blocks.iter().enumerate() {
-        if let Some(text) = b.as_str() {
+        if let Some(text) = b
+            .as_str()
+            .or_else(|| additional_text.and_then(|get| get(b)))
+        {
             if !segments.is_empty() {
                 body.push('\n');
             }
@@ -138,6 +154,16 @@ pub(crate) fn message(
     native: &Value,
     p: &mut Parsed,
 ) -> Result<(), LineErrorKind> {
+    message_with_parent(role, content, native, None, p)
+}
+
+fn message_with_parent(
+    role: Role,
+    content: &Value,
+    native: &Value,
+    parent: Option<&str>,
+    p: &mut Parsed,
+) -> Result<(), LineErrorKind> {
     if !p.wants(EventKinds::MESSAGE) && !p.wants(EventKinds::CONTENT) {
         return Ok(());
     }
@@ -153,7 +179,10 @@ pub(crate) fn message(
                 "isMeta",
             )?,
             is_sidechain: crate::parser::flag(native.get("isSidechain"), "isSidechain")?,
-            parent_id: string(native, "parentUuid").or_else(|| string(native, "parentId")),
+            parent_id: parent
+                .map(str::to_owned)
+                .or_else(|| string(native, "parentUuid"))
+                .or_else(|| string(native, "parentId")),
         }),
     );
     Ok(())
@@ -188,17 +217,28 @@ pub(crate) fn result(
     slot: usize,
     p: &mut Parsed,
 ) -> Result<(), LineErrorKind> {
+    project_result(id, output, error, slot, p, None)
+}
+
+fn project_result(
+    id: Option<String>,
+    output: &Value,
+    error: Option<bool>,
+    slot: usize,
+    p: &mut Parsed,
+    additional_text: Option<PartText>,
+) -> Result<(), LineErrorKind> {
     if !p.wants(EventKinds::TOOL_RESULT) {
         return Ok(());
     }
     let text = if output.is_string() || output.is_array() || output.is_null() {
-        parts(output, p, None)?.0
+        project_parts(output, p, None, additional_text)?.0
     } else {
         output
             .get("text")
             .or_else(|| output.get("content"))
             .filter(|v| v.is_string() || v.is_array())
-            .map(|v| parts(v, p, None))
+            .map(|v| project_parts(v, p, None, additional_text))
             .transpose()?
             .map(|v| v.0)
             .unwrap_or_default()
@@ -410,8 +450,11 @@ fn api_message_with_format(
         p.unknown.push(format!("role:{role}"));
     }
     api_tools(content, p, format)?;
+    let calls = ["tool_calls", "toolCalls"]
+        .into_iter()
+        .find_map(|key| v.get(key).filter(|calls| !calls.is_null()));
     if p.wants(EventKinds::TOOL_CALL)
-        && let Some(calls) = v.get("tool_calls").or_else(|| v.get("toolCalls"))
+        && let Some(calls) = calls
     {
         for (i, c) in calls
             .as_array()
@@ -444,10 +487,7 @@ fn api_message_with_format(
         if let Some(data) = v.get(key).filter(|v| !v.is_null()) {
             let slot = 3
                 + content.as_array().map_or(0, Vec::len)
-                + v.get("tool_calls")
-                    .or_else(|| v.get("toolCalls"))
-                    .and_then(Value::as_array)
-                    .map_or(0, Vec::len)
+                + calls.and_then(Value::as_array).map_or(0, Vec::len)
                 + i;
             native_content(Role::parse(role), key, data, slot, p);
         }
@@ -493,7 +533,7 @@ pub(crate) fn parse(
             }
             Ok(())
         }
-        Agent::OpenCode => opencode(v, state, p),
+        Agent::OpenCode => opencode(agent, v, state, p),
         Agent::ZCode => {
             let mut native = v.clone();
             if let Some(parts) = native.get_mut("parts").and_then(Value::as_array_mut) {
@@ -506,7 +546,7 @@ pub(crate) fn parse(
                     }
                 });
             }
-            opencode(&native, state, p)
+            opencode(agent, &native, state, p)
         }
         Agent::Zed => zed(v, p),
         Agent::Antigravity => antigravity(v, p),
@@ -626,73 +666,6 @@ fn codebuddy(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErr
     Ok(())
 }
 
-fn anthropic_session(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind> {
-    let kind = required(v, "type")?;
-    if !matches!(kind, "user" | "assistant") {
-        return crate::claude::parse(v, state, p);
-    }
-    if let Some(id) = string(v, "sessionId").or_else(|| string(v, "session_id")) {
-        state.session_id = Some(id);
-    }
-    let m = v
-        .get("message")
-        .ok_or(LineErrorKind::MissingField("message"))?;
-    if let Some(model) = string(m, "model") {
-        state.model = Some(model);
-    }
-    p.record_id = string(v, "uuid");
-    p.message_id = string(m, "id");
-    p.emit(
-        0,
-        Event::Meta(MetaUpdate {
-            session_id: state.session_id.clone(),
-            model: state.model.clone(),
-            cwd: string(v, "cwd"),
-            git_branch: string(v, "gitBranch"),
-            agent_version: string(v, "version"),
-            ..Default::default()
-        }),
-    );
-    if p.wants(EventKinds::MESSAGE)
-        || p.wants(EventKinds::CONTENT)
-        || p.wants(EventKinds::TOOL_CALL)
-        || p.wants(EventKinds::TOOL_RESULT)
-    {
-        let content = m
-            .get("content")
-            .ok_or(LineErrorKind::MissingField("content"))?;
-        message(
-            if kind == "user" {
-                Role::User
-            } else {
-                Role::Assistant
-            },
-            content,
-            v,
-            p,
-        )?;
-        api_tools(content, p, ApiFormat::Standard)?;
-    }
-    if p.wants(EventKinds::USAGE)
-        && let Some(u) = m.get("usage").filter(|v| !v.is_null())
-    {
-        usage(
-            crate::tokens::parse_counts(u, true, false)?,
-            TokenSemantics::ClaudeExclusive,
-            state.model.clone(),
-            p.message_id.clone(),
-            p,
-        );
-        if let Some((_, Event::Usage(u))) = p
-            .events
-            .iter_mut()
-            .find(|(_, e)| matches!(e, Event::Usage(_)))
-        {
-            u.stop_reason = string(m, "stop_reason");
-        }
-    }
-    Ok(())
-}
 fn qwen(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind> {
     let kind = required(v, "type")?;
     if let Some(id) = string(v, "sessionId") {
@@ -1084,6 +1057,16 @@ fn copilot(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineError
     }
     Ok(())
 }
+fn gemini_function_response_text(part: &Value) -> Option<&str> {
+    // The Gemini CLI stores tool output/error in function response parts.
+    // Only project a string; the result event still keeps the original parts.
+    let response = part.pointer("/functionResponse/response")?;
+    response
+        .get("output")
+        .and_then(Value::as_str)
+        .or_else(|| response.get("error").and_then(Value::as_str))
+}
+
 fn gemini(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind> {
     p.message_id = string(v, "id");
     let kind = required(v, "type")?;
@@ -1121,7 +1104,7 @@ fn gemini(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorK
                         );
                     }
                     if let Some(r) = c.get("result").filter(|r| !r.is_null()) {
-                        result(
+                        project_result(
                             string(c, "id"),
                             r,
                             c.get("status")
@@ -1129,6 +1112,7 @@ fn gemini(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorK
                                 .map(|s| s == "error"),
                             4 + 2 * i,
                             p,
+                            Some(gemini_function_response_text),
                         )?;
                     }
                 }
@@ -1165,7 +1149,12 @@ fn gemini(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorK
     }
     Ok(())
 }
-fn opencode(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind> {
+fn opencode(
+    agent: Agent,
+    v: &Value,
+    state: &mut State,
+    p: &mut Parsed,
+) -> Result<(), LineErrorKind> {
     let info = v.get("info").ok_or(LineErrorKind::MissingField("info"))?;
     let role = required(info, "role")?;
     p.message_id = string(info, "id");
@@ -1181,52 +1170,32 @@ fn opencode(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErro
         .get("parts")
         .and_then(Value::as_array)
         .ok_or(LineErrorKind::MissingField("parts"))?;
+    let mut text = Vec::new();
     for (i, b) in blocks.iter().enumerate() {
-        if let Some(
-            kind @ ("step-start" | "step-finish" | "snapshot" | "patch" | "subtask" | "agent"
-            | "retry" | "compaction"),
-        ) = b.get("type").and_then(Value::as_str)
-        {
-            if matches!(kind, "patch" | "subtask" | "compaction" | "snapshot") {
+        match b.get("type").and_then(Value::as_str) {
+            Some(kind @ ("patch" | "subtask" | "compaction" | "snapshot")) => {
                 native_content(Role::parse(role), kind, b, 3 + i, p);
-            } else {
+            }
+            Some(kind @ ("step-start" | "step-finish" | "agent" | "retry")) => {
                 p.ignored.push(format!("part:{kind}"));
             }
+            Some("tool") => {}
+            _ => text.push(b.clone()),
         }
     }
-    let text = Value::Array(
-        blocks
-            .iter()
-            .filter(|b| {
-                !matches!(
-                    b.get("type").and_then(Value::as_str),
-                    Some(
-                        "tool"
-                            | "step-start"
-                            | "step-finish"
-                            | "snapshot"
-                            | "patch"
-                            | "subtask"
-                            | "agent"
-                            | "retry"
-                            | "compaction"
-                    )
-                )
-            })
-            .cloned()
-            .collect(),
-    );
     if let Some(role) = Role::parse(role) {
-        message(role, &text, info, p)?;
+        // A reply points to a message. Session-level parentID only marks a sidechain.
+        let parent = info
+            .get("parentID")
+            .filter(|_| agent == Agent::OpenCode && role == Role::Assistant)
+            .and_then(Value::as_str);
+        message_with_parent(role, &Value::Array(text), info, parent, p)?;
     } else {
         p.unknown.push(format!("role:{role}"));
     }
-    for (i, b) in blocks
-        .iter()
-        .enumerate()
-        .filter(|(_, b)| b.get("type").and_then(Value::as_str) == Some("tool"))
-    {
-        if !p.wants(EventKinds::TOOL_CALL) && !p.wants(EventKinds::TOOL_RESULT) {
+    let want_tools = p.wants(EventKinds::TOOL_CALL) || p.wants(EventKinds::TOOL_RESULT);
+    for (i, b) in blocks.iter().enumerate() {
+        if !want_tools || b.get("type").and_then(Value::as_str) != Some("tool") {
             continue;
         }
         let s = b
@@ -1497,12 +1466,12 @@ fn zed(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
         return Ok(());
     };
     p.message_id = string(m, "id");
-    let content = m
+    let message_blocks = m
         .get("content")
         .and_then(Value::as_array)
         .ok_or(LineErrorKind::MissingField("content"))?;
     let mut prose = Vec::new();
-    for (slot, part) in content.iter().enumerate() {
+    for (slot, part) in message_blocks.iter().enumerate() {
         if let Some(text) = part.get("Text") {
             prose.push(text.clone());
         } else if let Some(mention) = part.get("Mention") {
@@ -1589,7 +1558,7 @@ fn zed(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
                     .into()
             };
             p.emit(
-                content.as_array().map_or(3, |v| v.len() + 3) + slot,
+                3 + message_blocks.len() + slot,
                 Event::ToolResult(ToolResult {
                     call_id: Some(id.clone()),
                     text,
@@ -1672,17 +1641,12 @@ fn antigravity(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
         );
-        if matches!(
-            v.get("status").and_then(Value::as_str),
-            Some("CORTEX_STEP_STATUS_DONE" | "CORTEX_STEP_STATUS_ERROR")
-        ) {
-            result(
-                id,
-                &output,
-                v.get("error").map(|_| true).or(Some(false)),
-                4,
-                p,
-            )?;
+        if let Some(status @ ("CORTEX_STEP_STATUS_DONE" | "CORTEX_STEP_STATUS_ERROR")) =
+            v.get("status").and_then(Value::as_str)
+        {
+            let failed = status == "CORTEX_STEP_STATUS_ERROR"
+                || v.get("error").is_some_and(|error| !error.is_null());
+            result(id, &output, Some(failed), 4, p)?;
         } else {
             p.ignored.push("antigravity:pending-tool".into());
         }

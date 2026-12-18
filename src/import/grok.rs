@@ -23,7 +23,7 @@ pub(super) fn import(
     let mut format = None;
     let mut chat_state = State::default();
     for record in records {
-        let Some(v) = decode_record(record, opts, result)? else {
+        let Some(mut v) = decode_record(record, opts, result)? else {
             continue;
         };
         let chat = v.get("method").is_none()
@@ -130,9 +130,15 @@ pub(super) fn import(
                 }
             }
         } else {
+            // The buffered envelope only supplies timestamps and record identity.
+            // Move its update out instead of copying the entire payload twice.
+            let update = v
+                .pointer_mut("/params/update")
+                .ok_or(LineErrorKind::MissingField("params.update"))?
+                .take();
             rows.push(Row {
-                native: v.clone(),
-                update: update.clone(),
+                native: v,
+                update,
                 sources: vec![source],
             });
         }

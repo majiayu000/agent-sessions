@@ -73,8 +73,12 @@ fn source(path: &Path) -> ImportSource {
     }
 }
 
-pub(super) fn import(path: &Path, opts: &ReadOptions) -> Result<SessionImport, ImportError> {
-    opts.validate()?;
+pub(super) fn import(
+    path: &Path,
+    info: &Value,
+    opts: &ReadOptions,
+    mut result: SessionImport,
+) -> Result<SessionImport, ImportError> {
     if opts.stop_at_byte.is_some() {
         return Err(ReadError::InvalidOptions(
             "multi-file snapshots do not have one byte-prefix boundary",
@@ -86,9 +90,7 @@ pub(super) fn import(path: &Path, opts: &ReadOptions) -> Result<SessionImport, I
         .and_then(Path::parent)
         .and_then(Path::parent)
         .ok_or_else(|| invalid("OpenCode storage path"))?;
-    let mut result = SessionImport::default();
-    let info = load(path, opts, &mut result)?;
-    let session = id(&info, "id")?;
+    let session = id(info, "id")?;
     let mut state = State {
         session_id: Some(session.clone()),
         sidechain: info.get("parentID").is_some_and(|v| !v.is_null()),
@@ -97,7 +99,7 @@ pub(super) fn import(path: &Path, opts: &ReadOptions) -> Result<SessionImport, I
     emit_meta(
         MetaUpdate {
             session_id: Some(session.clone()),
-            cwd: string(&info, "directory"),
+            cwd: string(info, "directory"),
             ..Default::default()
         },
         vec![source(path)],
