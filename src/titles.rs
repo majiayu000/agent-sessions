@@ -249,9 +249,9 @@ struct ClaudeIndex<'a> {
     entries: Vec<&'a RawValue>,
 }
 #[derive(Deserialize)]
-struct ClaudeTitle {
-    #[serde(rename = "sessionId")]
-    session_id: String,
+struct ClaudeTitle<'a> {
+    #[serde(rename = "sessionId", borrow)]
+    session_id: Cow<'a, str>,
     summary: Option<String>,
 }
 fn claude_index(
@@ -293,11 +293,11 @@ fn claude_index(
                 continue;
             }
         };
-        if ids.contains(row.session_id.as_str())
+        if ids.contains(row.session_id.as_ref())
             && let Some(s) = row.summary.filter(|s| !s.trim().is_empty())
         {
             result.titles.insert(
-                row.session_id,
+                row.session_id.into_owned(),
                 SessionTitle {
                     text: s.trim().into(),
                     origin: SessionTitleOrigin::SourceSummary,
@@ -342,4 +342,21 @@ fn claude(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod claude_borrow_tests {
+    use super::*;
+
+    #[test]
+    fn plain_claude_session_ids_borrow_index_bytes() {
+        let raw = r#"{"sessionId":"ordinary-id","summary":"summary"}"#;
+        let pointer = raw[raw.find("ordinary-id").unwrap()..].as_ptr();
+        let row: ClaudeTitle = serde_json::from_str(raw).unwrap();
+        assert_eq!(row.session_id.as_ptr(), pointer);
+        let escaped: ClaudeTitle =
+            serde_json::from_str(r#"{"sessionId":"ordinary\u002did","summary":null}"#).unwrap();
+        assert_eq!(escaped.session_id.as_bytes(), b"ordinary-id");
+        assert!(escaped.summary.is_none());
+    }
 }
