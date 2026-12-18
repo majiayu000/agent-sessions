@@ -34,6 +34,27 @@ fn title_indices_preserve_source_and_last_nonempty_append_order() {
     assert_eq!(t["one"].origin, SessionTitleOrigin::SourceSummary);
 }
 #[test]
+fn codex_titles_decode_escaped_ids_and_keep_last_nonblank_title() {
+    let home = tempfile::tempdir().unwrap();
+    let roots = Roots::from_home(home.path());
+    let codex = roots.codex.as_ref().unwrap();
+    fs::create_dir_all(codex).unwrap();
+    fs::write(
+        codex.join("session_index.jsonl"),
+        concat!(
+            "{\"id\":\"one\",\"thread_name\":\"old\"}\n",
+            "{\"id\":\"\\u006fne\",\"thread_name\":\"  示例\\u0021  \"}\n",
+            "{\"id\":\"other\",\"thread_name\":\"other title\"}\n",
+            "{\"id\":\"one\",\"thread_name\":\" \"}\n",
+        ),
+    )
+    .unwrap();
+    let titles = load_session_titles(Agent::Codex, &roots, &["one".into()]).unwrap();
+    assert_eq!(titles.len(), 1);
+    assert_eq!(titles["one"].text, "示例!");
+    assert_eq!(titles["one"].origin, SessionTitleOrigin::SourceTitle);
+}
+#[test]
 fn malformed_title_error_does_not_print_field_values() {
     let home = tempfile::tempdir().unwrap();
     let roots = Roots::from_home(home.path());
