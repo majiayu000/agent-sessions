@@ -10,7 +10,7 @@ use crate::{
     adapters,
     parser::{required, string},
 };
-use std::path::PathBuf;
+use std::{borrow::Cow, path::PathBuf};
 
 fn source(path: &Path, pointer: &str) -> ImportSource {
     ImportSource::File {
@@ -171,14 +171,22 @@ fn parse_event(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
 
 /// `cache_prompt` is a provider prompt-caching hint serialized on every content
 /// block, not content; dropping it keeps plain text blocks out of Content.
-fn without_cache_hint(content: &Value) -> Value {
+fn without_cache_hint(content: &Value) -> Cow<'_, Value> {
+    let has_hint = content.as_array().is_some_and(|blocks| {
+        blocks
+            .iter()
+            .any(|block| block.get("cache_prompt").is_some())
+    });
+    if !has_hint {
+        return Cow::Borrowed(content);
+    }
     let mut content = content.clone();
     if let Some(blocks) = content.as_array_mut() {
         for block in blocks.iter_mut().filter_map(Value::as_object_mut) {
             block.remove("cache_prompt");
         }
     }
-    content
+    Cow::Owned(content)
 }
 
 fn nonempty(v: &Value) -> bool {
@@ -247,4 +255,46 @@ fn ledger(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod cache_hint_tests {
+    use super::*;
+    use serde_json::json;
+    use std::borrow::Borrow;
+
+    #[test]
+    fn openhands_no_cache_hint_borrows_the_original_payload() {
+        let inputs = [
+            json!([{"type":"text","text":"large".repeat(16_384)}, "plain"]),
+            Value::Null,
+            json!("hello"),
+            json!({"cache_prompt":true}),
+        ];
+        for input in inputs {
+            let prepared = without_cache_hint(&input);
+            let borrowed = Borrow::<Value>::borrow(&prepared);
+            assert_eq!(borrowed, &input);
+            assert!(std::ptr::eq(borrowed, &input), "unchanged input was copied");
+        }
+    }
+
+    #[test]
+    fn openhands_strips_only_top_level_block_cache_hints() {
+        let input = json!([
+            {"type":"text","text":"hello","cache_prompt":false},
+            {"type":"image","data":{"cache_prompt":true}},
+            5,
+        ]);
+        let prepared = without_cache_hint(&input);
+        assert_eq!(
+            Borrow::<Value>::borrow(&prepared),
+            &json!([
+                {"type":"text","text":"hello"},
+                {"type":"image","data":{"cache_prompt":true}},
+                5,
+            ]),
+        );
+        assert_eq!(input[0]["cache_prompt"], false);
+    }
 }
