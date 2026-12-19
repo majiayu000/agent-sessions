@@ -273,3 +273,46 @@ fn collected_title_syntax_errors_are_visible_without_leaking_values() {
         assert!(!format!("{:?}", result.errors).contains("PRIVATE-SENTINEL"));
     }
 }
+
+#[test]
+fn title_indexes_reject_positional_arrays() {
+    let home = tempfile::tempdir().unwrap();
+    let roots = Roots::from_home(home.path());
+    let codex = roots.codex.as_ref().unwrap();
+    let claude = roots.claude.as_ref().unwrap().join("projects/p");
+    fs::create_dir_all(codex).unwrap();
+    fs::create_dir_all(&claude).unwrap();
+    fs::write(
+        codex.join("session_index.jsonl"),
+        "{\"id\":\"one\",\"thread_name\":\"real\"}\n[\"one\",\"wrong\"]\n",
+    )
+    .unwrap();
+    let path = claude.join("sessions-index.json");
+    fs::write(
+        &path,
+        r#"{"entries":[{"sessionId":"one","summary":"real"},["one","wrong"]]}"#,
+    )
+    .unwrap();
+    let ids = [String::from("one")];
+    let collect = TitleReadOptions {
+        error_mode: TitleErrorMode::Collect,
+        ..Default::default()
+    };
+    for (agent, line_no) in [(Agent::Codex, Some(2)), (Agent::ClaudeCode, None)] {
+        let err = load_session_titles(agent, &roots, &ids).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        let result = load_session_titles_with_options(agent, &roots, &ids, &collect).unwrap();
+        assert_eq!(result.titles["one"].text, "real");
+        assert_eq!(result.errors.len(), 1);
+        assert_eq!(result.errors[0].line_no, line_no);
+    }
+    fs::write(&path, r#"[[{"sessionId":"one","summary":"wrong"}]]"#).unwrap();
+    let result =
+        load_session_titles_with_options(Agent::ClaudeCode, &roots, &ids, &collect).unwrap();
+    assert!(result.titles.is_empty());
+    assert_eq!(result.errors.len(), 1);
+    assert_eq!(
+        result.errors[0].source.kind(),
+        std::io::ErrorKind::InvalidData
+    );
+}
