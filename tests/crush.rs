@@ -154,3 +154,42 @@ fn crush_child_session_is_sidechain_and_unknown_parts_are_reported() {
     );
     assert!(import_session(Agent::Crush, &path, &ReadOptions::default()).is_err());
 }
+
+#[test]
+fn crush_uses_the_utf8_byte_budget_for_text_and_blob_parts() {
+    let parts = json!([
+        {"type":"text","data":{"text":"café 界"}},
+        {"type":"text","data":{"text":"🦀"}}
+    ]);
+    let encoded = parts.to_string();
+    let (_dir, path) = db(&[("text", "user", parts, None, 1, 0)]);
+    let conn = Connection::open(&path).unwrap();
+    conn.execute(
+        "INSERT INTO messages(id,session_id,role,parts,created_at,updated_at) VALUES('blob','s','user',?1,2,2)",
+        [encoded.as_bytes()],
+    ).unwrap();
+    drop(conn);
+
+    let options = ReadOptions {
+        max_line_bytes: Some(encoded.len()),
+        ..ReadOptions::default()
+    };
+    let imported = import_database(Agent::Crush, &path, "s", &options).unwrap();
+    let messages: Vec<_> = imported
+        .events
+        .iter()
+        .filter_map(|event| match &event.value {
+            Event::Message(message) => Some(message.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(messages, ["café 界\n🦀", "café 界\n🦀"]);
+    let too_small = ReadOptions {
+        max_line_bytes: Some(encoded.len() - 1),
+        ..options
+    };
+    assert!(matches!(
+        import_database(Agent::Crush, &path, "s", &too_small),
+        Err(ImportError::Read(ReadError::Format(LineErrorKind::TooLong)))
+    ));
+}

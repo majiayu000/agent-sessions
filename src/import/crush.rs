@@ -64,9 +64,17 @@ pub(super) fn import(
         if opts.max_line_bytes.is_some_and(|n| size > n as u64) {
             return Err(LineErrorKind::TooLong.into());
         }
-        let bytes: Vec<u8> = row.get(3).map_err(ReadError::Database)?;
-        let parts: Value =
-            serde_json::from_slice(&bytes).map_err(|_| LineErrorKind::InvalidJson)?;
+        // Parse directly from SQLite's row buffer once the byte limit is checked.
+        // The parsed Value owns its data before the next row is read.
+        let blob = row.get_ref(3).map_err(ReadError::Database)?;
+        let bytes = blob.as_blob().map_err(|_| {
+            ReadError::Database(rusqlite::Error::InvalidColumnType(
+                3,
+                "CAST(parts AS BLOB)".into(),
+                blob.data_type(),
+            ))
+        })?;
+        let parts: Value = serde_json::from_slice(bytes).map_err(|_| LineErrorKind::InvalidJson)?;
         let parts = parts
             .as_array()
             .ok_or_else(|| LineErrorKind::InvalidField("messages.parts".into()))?;
