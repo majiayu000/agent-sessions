@@ -30,7 +30,8 @@ pub(super) fn load(
             ..Default::default()
         },
     )?;
-    let mut bytes = Vec::new();
+    // The common single-record document can use its owned buffer directly.
+    let mut bytes = raw.next().transpose()?.map(|r| r.bytes).unwrap_or_default();
     for record in raw.by_ref() {
         bytes.extend_from_slice(&record?.bytes);
     }
