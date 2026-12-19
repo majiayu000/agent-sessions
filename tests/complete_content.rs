@@ -614,6 +614,22 @@ fn opencode_multifile_storage_matches_export_and_retains_each_file_source() {
             .iter()
             .all(|s| matches!(s, ImportSource::File { .. }))
     }));
+    let answer = r
+        .events
+        .iter()
+        .find(|event| matches!(&event.value, Event::Message(message) if message.text == "答复"))
+        .unwrap();
+    let expected = [
+        "session/project/s.json",
+        "message/s/a.json",
+        "part/m2/z.json",
+        "part/m2/a.json",
+    ]
+    .map(|name| ImportSource::File {
+        path: root.join(name),
+        pointer: String::new(),
+    });
+    assert_eq!(answer.sources.as_slice(), expected.as_slice());
     assert!(r.summary.bytes_read > 0);
     assert_eq!(r.summary.last_complete_byte, 0);
     assert!(
