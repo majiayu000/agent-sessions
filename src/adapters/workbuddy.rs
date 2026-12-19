@@ -10,15 +10,17 @@ pub(super) fn workbuddy(v: &Value, state: &mut State, p: &mut Parsed) -> Result<
     }
     p.record_id = string(v, "id");
     p.message_id = p.record_id.clone();
-    p.emit(
-        0,
-        Event::Meta(MetaUpdate {
-            session_id: state.session_id.clone(),
-            model: state.model.clone(),
-            cwd: string(v, "cwd"),
-            ..Default::default()
-        }),
-    );
+    if p.wants(EventKinds::META) {
+        p.emit(
+            0,
+            Event::Meta(MetaUpdate {
+                session_id: state.session_id.clone(),
+                model: state.model.clone(),
+                cwd: string(v, "cwd"),
+                ..Default::default()
+            }),
+        );
+    }
     match required(v, "type")? {
         "message" => {
             if p.wants(EventKinds::MESSAGE) || p.wants(EventKinds::CONTENT) {
