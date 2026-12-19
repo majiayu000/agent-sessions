@@ -502,15 +502,13 @@ pub(crate) fn parse_record(
         accounting: opts.accounting,
         ..Default::default()
     };
-    p.at = if matches!(agent, Agent::GeminiCli | Agent::QwenCode) {
-        crate::parser::timestamp(v)?
+    let time_value = if matches!(agent, Agent::GeminiCli | Agent::QwenCode) {
+        p.at = crate::parser::timestamp(v)?;
+        crate::parser::timestamp_value(v)
     } else {
-        None
+        v.get("timestamp")
     };
-    p.timestamp_text = v
-        .get("timestamp")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    p.timestamp_text = time_value.and_then(Value::as_str).map(str::to_owned);
     if matches!(agent, Agent::Cline | Agent::RooCode | Agent::ClineCli) {
         p.at = crate::adapters::millis(v.get("ts"))?;
     }

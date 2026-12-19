@@ -63,7 +63,7 @@ pub(crate) fn required<'a>(v: &'a Value, key: &'static str) -> Result<&'a str, L
         .and_then(Value::as_str)
         .ok_or(LineErrorKind::MissingField(key))
 }
-fn timestamp_value(v: &Value) -> Option<&Value> {
+pub(crate) fn timestamp_value(v: &Value) -> Option<&Value> {
     v.get("timestamp")
         .or_else(|| v.get("created_at"))
         .or_else(|| v.get("createdAt"))
