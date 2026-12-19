@@ -122,10 +122,16 @@ pub(super) fn import(
             if part["messageID"] != message_id || part["sessionID"] != session {
                 return Err(invalid("OpenCode part identity"));
             }
-            parts.push(part);
-            sources.push(source(&part_path));
+            parts.push((part, part_path));
         }
-        parts.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        parts.sort_by(|a, b| a.0["id"].as_str().cmp(&b.0["id"].as_str()));
+        let parts: Vec<_> = parts
+            .into_iter()
+            .map(|(part, part_path)| {
+                sources.push(source(&part_path));
+                part
+            })
+            .collect();
         messages.push((
             message_id,
             serde_json::json!({"info":info,"parts":parts}),
