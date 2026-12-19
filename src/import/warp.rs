@@ -53,8 +53,16 @@ pub(super) fn import(
         if opts.max_line_bytes.is_some_and(|n| size > n as u64) {
             return Err(LineErrorKind::TooLong.into());
         }
-        let data: Vec<u8> = row.get(2).map_err(ReadError::Database)?;
-        let task = decode(&data, &mut result.summary)?;
+        // Decode from SQLite's row buffer; the decoded task owns its data.
+        let blob = row.get_ref(2).map_err(ReadError::Database)?;
+        let data = blob.as_blob().map_err(|_| {
+            ReadError::Database(rusqlite::Error::InvalidColumnType(
+                2,
+                "task".into(),
+                blob.data_type(),
+            ))
+        })?;
+        let task = decode(data, &mut result.summary)?;
         let state = State {
             session_id: Some(id.into()),
             sidechain: task
