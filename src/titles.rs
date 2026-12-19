@@ -1,4 +1,5 @@
 //! Explicit index metadata; never falls back to prompt/response bodies.
+use crate::parser::Object;
 use crate::{Agent, RawReadOptions, Roots, StreamError, read_raw_from};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -212,7 +213,7 @@ fn codex(
         if std::str::from_utf8(&record.bytes).is_ok_and(|s| s.trim().is_empty()) {
             continue;
         }
-        let row: CodexTitle<'_> = match serde_json::from_slice(&record.bytes) {
+        let Object(row): Object<CodexTitle<'_>> = match serde_json::from_slice(&record.bytes) {
             Ok(row) => row,
             Err(_) => {
                 result.record_error(
@@ -272,9 +273,10 @@ fn claude_index(
             "Title index snapshot was truncated",
         ));
     }
-    let index: ClaudeIndex<'_> = serde_json::from_slice(&bytes).map_err(|e| invalid(path, e))?;
+    let Object(index): Object<ClaudeIndex<'_>> =
+        serde_json::from_slice(&bytes).map_err(|e| invalid(path, e))?;
     for (entry_index, raw) in index.entries.into_iter().enumerate() {
-        let row: ClaudeTitle = match serde_json::from_str(raw.get()) {
+        let Object(row): Object<ClaudeTitle<'_>> = match serde_json::from_str(raw.get()) {
             Ok(row) => row,
             Err(_) => {
                 result.record_error(
