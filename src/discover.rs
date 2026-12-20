@@ -178,7 +178,7 @@ fn scan_directory(
                 if filter.include_subagents || entry.file_name() != "subagents" {
                     pending.push((path, false));
                 }
-            } else if ty.is_file() && is_session_path(agent, &path) {
+            } else if ty.is_file() && is_session_path(agent, root, &path) {
                 match SessionFile::inspect(agent, &path) {
                     Ok(file)
                         if filter.modified_after.is_none_or(|t| file.modified >= t)
@@ -199,9 +199,21 @@ fn scan_directory(
     }
 }
 
-fn is_session_path(agent: Agent, path: &Path) -> bool {
+fn is_session_path(agent: Agent, root: &Path, path: &Path) -> bool {
     let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("");
     let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("");
+    // Native log names only have meaning within the selected scan root.
+    let has_log_component = |names: &[&str]| {
+        root.file_name()
+            .into_iter()
+            .chain(
+                path.strip_prefix(root)
+                    .unwrap_or(path)
+                    .components()
+                    .map(|p| p.as_os_str()),
+            )
+            .any(|p| p.to_str().is_some_and(|name| names.contains(&name)))
+    };
     match agent {
         Agent::ClaudeCode | Agent::Codex | Agent::Pi | Agent::CodeBuddy | Agent::IFlow => {
             ext == "jsonl"
@@ -224,13 +236,8 @@ fn is_session_path(agent: Agent, path: &Path) -> bool {
         Agent::Grok => name == "updates.jsonl",
         Agent::ClineCli => name.ends_with(".messages.json"),
         Agent::Hermes => name == "state.db" || (name.starts_with("session_") && ext == "json"),
-        Agent::WorkBuddy => {
-            ext == "jsonl"
-                && !path
-                    .components()
-                    .any(|p| matches!(p.as_os_str().to_str(), Some("audit-log" | "logs")))
-        }
-        Agent::Qoder => ext == "jsonl" && !path.components().any(|p| p.as_os_str() == "logs"),
+        Agent::WorkBuddy => ext == "jsonl" && !has_log_component(&["audit-log", "logs"]),
+        Agent::Qoder => ext == "jsonl" && !has_log_component(&["logs"]),
         Agent::ZCode => name == "db.sqlite",
         Agent::Crush => name == "crush.db",
         Agent::OpenHands => name == "base_state.json",

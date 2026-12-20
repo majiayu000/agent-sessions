@@ -162,3 +162,23 @@ fn env_child() {
         assert_eq!(r.codex.unwrap().to_str(), Some("/tmp/agent-fixture-codex"));
     }
 }
+
+#[test]
+fn native_session_discovery_ignores_log_names_above_the_selected_root() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (agent, ancestor, excluded) in [
+        (Agent::WorkBuddy, "audit-log", "audit-log"),
+        (Agent::Qoder, "logs", "logs"),
+    ] {
+        let root = tmp.path().join(ancestor).join("exported-sessions");
+        fs::create_dir_all(root.join(excluded)).unwrap();
+        fs::write(root.join("visible.jsonl"), "{}\n").unwrap();
+        fs::write(root.join(excluded).join("excluded.jsonl"), "{}\n").unwrap();
+
+        let files = discover_directory(agent, &root, &DiscoverFilter::default()).files;
+        assert_eq!(
+            files.iter().map(|f| f.path.as_path()).collect::<Vec<_>>(),
+            [root.join("visible.jsonl").as_path()]
+        );
+    }
+}
