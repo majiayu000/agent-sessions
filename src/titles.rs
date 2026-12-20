@@ -253,7 +253,19 @@ struct ClaudeIndex<'a> {
 struct ClaudeTitle<'a> {
     #[serde(rename = "sessionId", borrow)]
     session_id: Cow<'a, str>,
-    summary: Option<String>,
+    #[serde(default, borrow, deserialize_with = "borrow_claude_summary")]
+    summary: Option<Cow<'a, str>>,
+}
+
+// Serde's direct Cow borrowing does not propagate through Option.
+fn borrow_claude_summary<'de, D>(deserializer: D) -> Result<Option<Cow<'de, str>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    struct Borrowed<'a>(#[serde(borrow)] Cow<'a, str>);
+
+    Option::<Borrowed<'de>>::deserialize(deserializer).map(|summary| summary.map(|s| s.0))
 }
 fn claude_index(
     path: &Path,
@@ -349,6 +361,14 @@ fn claude(
 #[cfg(test)]
 mod claude_borrow_tests {
     use super::*;
+
+    #[test]
+    fn plain_claude_summaries_borrow_index_bytes() {
+        let raw = r#"{"sessionId":"id","summary":"plain summary"}"#;
+        let pointer = raw[raw.find("plain summary").unwrap()..].as_ptr();
+        let row: ClaudeTitle = serde_json::from_str(raw).unwrap();
+        assert_eq!(row.summary.unwrap().as_ptr(), pointer);
+    }
 
     #[test]
     fn plain_claude_session_ids_borrow_index_bytes() {
