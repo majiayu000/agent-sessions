@@ -23,14 +23,14 @@ fn title_indices_preserve_source_and_last_nonempty_append_order() {
     fs::create_dir_all(&project).unwrap();
     fs::write(
         project.join("sessions-index.json"),
-        r#"{"entries":[{"sessionId":"one","summary":" indexed "}]}"#,
+        r#"{"entries":[{"sessionId":"one","summary":" indexed\u0021 "},{"sessionId":"one","summary":" "},{"sessionId":"one","summary":null},{"sessionId":"one"}]}"#,
     )
     .unwrap();
     fs::write(project.join("one.jsonl"), "unreadable transcript body").unwrap();
     let t =
         load_session_titles(Agent::ClaudeCode, &roots, &["one".into(), "absent".into()]).unwrap();
     assert_eq!(t.len(), 1);
-    assert_eq!(t["one"].text, "indexed");
+    assert_eq!(t["one"].text, "indexed!");
     assert_eq!(t["one"].origin, SessionTitleOrigin::SourceSummary);
 }
 #[test]
