@@ -8,6 +8,7 @@ fn selective_decode_preserves_selected_events_and_native_metadata() {
             "payload":{"id":"session","source":null,"originator":"Codex Desktop","cli_version":42,"cwd":"C:\\work\\项目"}}),
         json!({"type":"turn_context","payload":{"model":"m"}}),
         json!({"type":"response_item","timestamp":"2026-01-01T00:00:00Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"not requested"}]}}),
+        json!({"type":"response_item","payload":{"content":[{"type":"output_text","text":"legacy fixture"}]}}),
         json!({"type":"event_msg","timestamp":"2026-01-01T00:00:00.000Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100}}}}),
         json!({"type":"token_usage_record","timestamp":"2026-01-01T00:00:00Z","payload":{"response_id":"r","usage":{"input_tokens":100}}}),
         json!({"type":"event_msg","payload":{"type":"token_count","info":null}}),
