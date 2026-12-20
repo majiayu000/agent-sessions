@@ -51,12 +51,12 @@ pub(crate) fn counts(
         let current = corrected.as_ref().unwrap_or(v);
         let total = current
             .get("cache_creation_input_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        if let Some(original) = current
+            .and_then(Value::as_u64);
+        let original = current
             .pointer("/cache_creation/ephemeral_1h_input_tokens")
-            .and_then(Value::as_u64)
-            .filter(|n| *n > total)
+            .and_then(Value::as_u64);
+        if let (Some(total), Some(original)) = (total, original)
+            && original > total
         {
             corrected.get_or_insert_with(|| v.clone())["cache_creation"]["ephemeral_1h_input_tokens"] =
                 Value::from(total);
