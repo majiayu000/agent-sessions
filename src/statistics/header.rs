@@ -39,6 +39,7 @@ pub(super) struct Header<'a> {
     pub payload: Option<Payload<'a>>,
 }
 fields!(Payload {
+    content=>"content",
     kind=>"type",id=>"id",cwd=>"cwd",model=>"model",cli_version=>"cli_version",
     originator=>"originator",thread_source=>"thread_source",source=>"source",git=>"git",
     info=>"info",usage=>"usage",response_id=>"response_id",rate_limits=>"rate_limits",timestamp=>"timestamp",
@@ -153,6 +154,13 @@ impl Header<'_> {
                 ("timestamp", p.timestamp),
             ] {
                 raw(&mut value, key, v)?;
+            }
+            // A legacy response can use content presence instead of a payload type.
+            if root.get("type").and_then(Value::as_str) == Some("response_item")
+                && p.kind.is_none()
+                && p.content.is_some()
+            {
+                value.insert("content".into(), Value::Null);
             }
             root.insert("payload".into(), Value::Object(value));
         }
