@@ -41,6 +41,35 @@ fn statistics_conversion_is_explicit_and_auditable() {
     assert!(strict.next().unwrap().is_err());
 }
 #[test]
+fn statistics_caps_cache_ttl_only_when_total_is_reported() {
+    for (reported, expected_total, expected_ttl) in [
+        (None, None, 9),
+        (Some(json!(null)), None, 9),
+        (Some(json!(0)), Some(0), 0),
+        (Some(json!(3)), Some(3), 3),
+    ] {
+        let mut row = json!({"message":{"usage":{
+            "cache_creation":{"ephemeral_1h_input_tokens":9}
+        }}});
+        if let Some(value) = reported {
+            row["message"]["usage"]["cache_creation_input_tokens"] = value;
+        }
+        let rows = usage(
+            Agent::ClaudeCode,
+            row.to_string(),
+            AccountingPolicy::UsageStatistics,
+        );
+        assert_eq!(rows[0].counts.cache_write, expected_total);
+        assert_eq!(rows[0].counts.cache_write_1h, Some(expected_ttl));
+        let adjustments: Vec<_> = expected_total
+            .map(|total| UsageAdjustment::CacheTtlCapped { original: 9, total })
+            .into_iter()
+            .collect();
+        assert_eq!(rows[0].adjustments, adjustments);
+    }
+}
+
+#[test]
 fn statistics_missing_fields_stay_unknown_in_native_usage() {
     let rows = usage(
         Agent::ClaudeCode,
