@@ -128,11 +128,13 @@ fn parse_event(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
             }
             reasoning(Some(Role::Assistant), v, p);
             let call = v.get("tool_call").unwrap_or(&Value::Null);
+            let tool_name = match call.get("name").and_then(Value::as_str) {
+                Some(name) => name,
+                None => required(v, "tool_name")?,
+            };
             adapters::call(
                 string(v, "tool_call_id").or_else(|| string(call, "id")),
-                string(call, "name")
-                    .as_deref()
-                    .unwrap_or(required(v, "tool_name")?),
+                tool_name,
                 call.get("arguments"),
                 3,
                 p,

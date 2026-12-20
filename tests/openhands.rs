@@ -163,3 +163,35 @@ fn openhands_unknown_event_kind_is_reported() {
     assert!(!result.summary.is_supported());
     assert_eq!(result.summary.unknown_types["openhands:FutureEvent"], 1);
 }
+
+#[test]
+fn openhands_action_accepts_the_nested_tool_name_without_a_legacy_field() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        base(),
+        &[
+            (
+                0,
+                json!({"kind":"ActionEvent","id":"e0","tool_call":{"id":"c0","name":"read_note","arguments":{"page":1}}}),
+            ),
+            (
+                1,
+                json!({"kind":"ActionEvent","id":"e1","tool_name":"legacy_note","tool_call_id":"c1"}),
+            ),
+        ],
+    );
+    let result = import_session(Agent::OpenHands, dir.path(), &ReadOptions::default()).unwrap();
+    let calls: Vec<_> = result
+        .events
+        .iter()
+        .filter_map(|e| match &e.value {
+            Event::ToolCall(call) => Some((call.id.as_deref(), call.name.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        calls,
+        [(Some("c0"), "read_note"), (Some("c1"), "legacy_note")]
+    );
+}
