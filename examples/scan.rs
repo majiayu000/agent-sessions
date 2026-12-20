@@ -2,6 +2,17 @@
 use agent_sessions::*;
 use std::{collections::BTreeMap, time::Instant};
 
+fn resolve_scan_roots<T>(
+    agents: &[Agent],
+    one: impl FnOnce(Agent) -> T,
+    all: impl FnOnce() -> T,
+) -> T {
+    match agents {
+        [agent] => one(*agent),
+        _ => all(),
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let agents = match args.first().map(String::as_str).unwrap_or("all") {
@@ -33,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("line budget overflow")?;
     let start = Instant::now();
     let discovery = discover(
-        &Roots::from_env()?,
+        &resolve_scan_roots(&agents, Roots::from_env_for, Roots::from_env)?,
         &DiscoverFilter {
             agents,
             include_subagents: true,
@@ -99,4 +110,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("scan completed with errors; see aggregate report".into());
     }
     Ok(())
+}
+
+#[test]
+fn scoped_scans_resolve_only_the_requested_root() {
+    for agent in [Agent::ClaudeCode, Agent::Codex] {
+        let selected = resolve_scan_roots(&[agent], |selected| selected, || panic!("all roots"));
+        assert_eq!(selected, agent);
+    }
+    resolve_scan_roots(&[], |_| panic!("single root"), || ());
 }
