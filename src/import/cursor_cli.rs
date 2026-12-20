@@ -107,6 +107,15 @@ fn array<'a>(v: &'a Value, key: &str) -> Result<&'a [Value], ImportError> {
             .ok_or_else(|| invalid(key).into()),
     }
 }
+// Match the existing empty-string projection for absent or non-string text.
+fn message_text(message: &Value) -> &Value {
+    static EMPTY: Value = Value::String(String::new());
+    match message.get("text") {
+        Some(text @ Value::String(_)) => text,
+        _ => &EMPTY,
+    }
+}
+
 pub(super) fn import(
     conn: &Connection,
     id: &str,
@@ -217,12 +226,7 @@ pub(super) fn import(
                 ..Default::default()
             };
             if p.wants(EventKinds::MESSAGE) || p.wants(EventKinds::CONTENT) {
-                adapters::message(
-                    Role::User,
-                    &Value::String(string(&user, "text").unwrap_or_default()),
-                    &user,
-                    &mut p,
-                )?;
+                adapters::message(Role::User, message_text(&user), &user, &mut p)?;
             }
             adapters::native_content(Some(Role::User), "userMessage", &user, 3, &mut p);
             let mut user_src = src.clone();
@@ -251,12 +255,7 @@ pub(super) fn import(
                             .as_ref(),
                     )?;
                     if p.wants(EventKinds::MESSAGE) || p.wants(EventKinds::CONTENT) {
-                        adapters::message(
-                            Role::Assistant,
-                            &Value::String(string(m, "text").unwrap_or_default()),
-                            m,
-                            &mut p,
-                        )?;
+                        adapters::message(Role::Assistant, message_text(m), m, &mut p)?;
                     }
                 } else if step.get("thinkingMessage").is_some() {
                     adapters::native_content(
