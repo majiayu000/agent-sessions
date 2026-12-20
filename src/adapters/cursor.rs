@@ -4,7 +4,9 @@ use super::*;
 pub(super) fn cursor(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
     p.message_id = string(v, "bubbleId");
     // Bubbles rebuilt from agent conversation state store `createdAt: ""`.
-    let created = v.get("createdAt").filter(|t| t.as_str() != Some(""));
+    let created = v
+        .get("createdAt")
+        .filter(|t| !t.as_str().is_some_and(|s| s.trim().is_empty()));
     // Parse the selected Cursor field, not a generic timestamp alias.
     p.at = if let Some(text) = created.and_then(Value::as_str) {
         Some(
