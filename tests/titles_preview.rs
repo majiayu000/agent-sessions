@@ -316,3 +316,23 @@ fn title_indexes_reject_positional_arrays() {
         std::io::ErrorKind::InvalidData
     );
 }
+
+#[test]
+fn null_codex_title_does_not_discard_the_last_named_title() {
+    let home = tempfile::tempdir().unwrap();
+    let roots = Roots::from_home(home.path());
+    let codex = roots.codex.as_ref().unwrap();
+    fs::create_dir_all(codex).unwrap();
+    fs::write(
+        codex.join("session_index.jsonl"),
+        concat!(
+            "{\"id\":\"one\",\"thread_name\":\"  named  \"}\n",
+            "{\"id\":\"one\",\"thread_name\":null}\n",
+            "{\"id\":\"two\",\"thread_name\":null}\n",
+        ),
+    )
+    .unwrap();
+    let titles = load_session_titles(Agent::Codex, &roots, &["one".into(), "two".into()]).unwrap();
+    assert_eq!(titles.len(), 1);
+    assert_eq!(titles["one"].text, "named");
+}
