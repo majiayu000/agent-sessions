@@ -184,8 +184,8 @@ struct CodexTitle<'a> {
     // deserialize to owned text, preserving decoded matching and titles.
     #[serde(borrow)]
     id: Cow<'a, str>,
-    #[serde(borrow)]
-    thread_name: Cow<'a, str>,
+    #[serde(borrow, deserialize_with = "borrow_optional_title")]
+    thread_name: Option<Cow<'a, str>>,
 }
 fn codex(
     path: &Path,
@@ -247,11 +247,13 @@ fn codex(
                 continue;
             }
         };
-        if ids.contains(row.id.as_ref()) && !row.thread_name.trim().is_empty() {
+        if ids.contains(row.id.as_ref())
+            && let Some(name) = row.thread_name.filter(|s| !s.trim().is_empty())
+        {
             result.remember_title(
                 row.id,
                 SessionTitle {
-                    text: row.thread_name.trim().into(),
+                    text: name.trim().into(),
                     origin: SessionTitleOrigin::SourceTitle,
                 },
             );
@@ -268,12 +270,12 @@ struct ClaudeIndex<'a> {
 struct ClaudeTitle<'a> {
     #[serde(rename = "sessionId", borrow)]
     session_id: Cow<'a, str>,
-    #[serde(default, borrow, deserialize_with = "borrow_claude_summary")]
+    #[serde(default, borrow, deserialize_with = "borrow_optional_title")]
     summary: Option<Cow<'a, str>>,
 }
 
 // Serde's direct Cow borrowing does not propagate through Option.
-fn borrow_claude_summary<'de, D>(deserializer: D) -> Result<Option<Cow<'de, str>>, D::Error>
+fn borrow_optional_title<'de, D>(deserializer: D) -> Result<Option<Cow<'de, str>>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
