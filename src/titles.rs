@@ -68,6 +68,21 @@ pub struct TitleReadResult {
     pub errors: Vec<TitleReadError>,
 }
 impl TitleReadResult {
+    fn remember_title(&mut self, id: Cow<'_, str>, title: SessionTitle) {
+        match id {
+            Cow::Borrowed(id) => {
+                if let Some(previous) = self.titles.get_mut(id) {
+                    *previous = title;
+                } else {
+                    self.titles.insert(id.to_owned(), title);
+                }
+            }
+            Cow::Owned(id) => {
+                self.titles.insert(id, title);
+            }
+        }
+    }
+
     fn record_error(
         &mut self,
         options: &TitleReadOptions,
@@ -233,8 +248,8 @@ fn codex(
             }
         };
         if ids.contains(row.id.as_ref()) && !row.thread_name.trim().is_empty() {
-            result.titles.insert(
-                row.id.into_owned(),
+            result.remember_title(
+                row.id,
                 SessionTitle {
                     text: row.thread_name.trim().into(),
                     origin: SessionTitleOrigin::SourceTitle,
@@ -310,8 +325,8 @@ fn claude_index(
         if ids.contains(row.session_id.as_ref())
             && let Some(s) = row.summary.filter(|s| !s.trim().is_empty())
         {
-            result.titles.insert(
-                row.session_id.into_owned(),
+            result.remember_title(
+                row.session_id,
                 SessionTitle {
                     text: s.trim().into(),
                     origin: SessionTitleOrigin::SourceSummary,
