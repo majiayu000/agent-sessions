@@ -64,3 +64,17 @@ fn qoder_still_rejects_nonobject_messages() {
         );
     }
 }
+
+#[test]
+fn qoder_null_type_uses_the_legacy_role() {
+    let line = r#"{"type":null,"role":"user","message":{"content":"hello"}}"#;
+    let result =
+        import_session_from(Agent::Qoder, line.as_bytes(), &ReadOptions::default()).unwrap();
+    assert!(result.events.iter().any(
+        |event| matches!(&event.value, Event::Message(m) if m.role == Role::User && m.text == "hello")
+    ));
+    let malformed = r#"{"type":17,"role":"user","message":{"content":"hello"}}"#;
+    let error = import_session_from(Agent::Qoder, malformed.as_bytes(), &ReadOptions::default())
+        .unwrap_err();
+    assert!(error.to_string().contains("MissingField(\"type or role\")"));
+}
