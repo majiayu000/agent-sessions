@@ -162,6 +162,12 @@ fn cursor_cli_store_without_checkpoint_is_empty_not_an_error() {
 // `createdAt: ""` (no recorded time). That is an absent timestamp.
 #[test]
 fn cursor_ide_bubble_with_empty_created_at_has_no_timestamp() {
+    for blank in ["", " \t"] {
+        assert_cursor_ide_bubble_has_no_timestamp(blank);
+    }
+}
+
+fn assert_cursor_ide_bubble_has_no_timestamp(blank: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.vscdb");
     let c = rusqlite::Connection::open(&path).unwrap();
@@ -178,7 +184,7 @@ fn cursor_ide_bubble_with_empty_created_at_has_no_timestamp() {
         ),
         (
             "bubbleId:c:a",
-            json!({"_v":3,"bubbleId":"a","type":2,"text":"答","createdAt":""}),
+            json!({"_v":3,"bubbleId":"a","type":2,"text":"答","createdAt":blank}),
         ),
     ] {
         c.execute(
