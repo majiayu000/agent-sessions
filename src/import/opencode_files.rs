@@ -134,7 +134,10 @@ pub(super) fn import(
             .collect();
         messages.push((
             message_id,
-            serde_json::json!({"info":info,"parts":parts}),
+            Value::Object(serde_json::Map::from_iter([
+                ("info".into(), info),
+                ("parts".into(), Value::Array(parts)),
+            ])),
             sources,
         ));
     }
