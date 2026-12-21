@@ -77,3 +77,34 @@ fn selected_fields_remain_required() {
         }
     }
 }
+
+#[test]
+fn null_history_mode_uses_legacy_content() {
+    for mode in [Value::Null, json!("legacy")] {
+        let rows = [
+            json!({"type":"session_meta","payload":{"id":"example","history_mode":mode}}).to_string(),
+            json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":"legacy message"}}).to_string(),
+            item(json!({"type":"AgentMessage","content":[{"type":"Text","text":"completed message"}]})),
+        ]
+        .join("\n");
+        let selection = ReadOptions {
+            include: EventKinds::MESSAGE,
+            ..Default::default()
+        };
+        let mut reader = read_from(Agent::Codex, Cursor::new(rows), &selection).unwrap();
+        let event = reader.next().unwrap().unwrap();
+        assert!(matches!(event.value, Event::Message(m) if m.text == "legacy message"));
+        assert!(reader.next().is_none());
+    }
+
+    let malformed = json!({"type":"session_meta","payload":{"history_mode":false}}).to_string();
+    let mut reader = read_from(
+        Agent::Codex,
+        Cursor::new(malformed),
+        &ReadOptions::default(),
+    )
+    .unwrap();
+    assert!(
+        matches!(reader.next(), Some(Err(StreamError::Line{kind:LineErrorKind::InvalidField(name), ..})) if name == "history_mode")
+    );
+}
