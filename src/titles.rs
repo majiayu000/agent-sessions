@@ -68,18 +68,20 @@ pub struct TitleReadResult {
     pub errors: Vec<TitleReadError>,
 }
 impl TitleReadResult {
-    fn remember_title(&mut self, id: Cow<'_, str>, title: SessionTitle) {
-        match id {
-            Cow::Borrowed(id) => {
-                if let Some(previous) = self.titles.get_mut(id) {
-                    *previous = title;
-                } else {
-                    self.titles.insert(id.to_owned(), title);
-                }
+    fn remember_title(&mut self, id: Cow<'_, str>, text: &str, origin: SessionTitleOrigin) {
+        if let Some(previous) = self.titles.get_mut(id.as_ref()) {
+            if previous.text != text {
+                previous.text = text.to_owned();
             }
-            Cow::Owned(id) => {
-                self.titles.insert(id, title);
-            }
+            previous.origin = origin;
+        } else {
+            self.titles.insert(
+                id.into_owned(),
+                SessionTitle {
+                    text: text.to_owned(),
+                    origin,
+                },
+            );
         }
     }
 
@@ -250,13 +252,7 @@ fn codex(
         if ids.contains(row.id.as_ref())
             && let Some(name) = row.thread_name.filter(|s| !s.trim().is_empty())
         {
-            result.remember_title(
-                row.id,
-                SessionTitle {
-                    text: name.trim().into(),
-                    origin: SessionTitleOrigin::SourceTitle,
-                },
-            );
+            result.remember_title(row.id, name.trim(), SessionTitleOrigin::SourceTitle);
         }
     }
     Ok(())
@@ -327,13 +323,7 @@ fn claude_index(
         if ids.contains(row.session_id.as_ref())
             && let Some(s) = row.summary.filter(|s| !s.trim().is_empty())
         {
-            result.remember_title(
-                row.session_id,
-                SessionTitle {
-                    text: s.trim().into(),
-                    origin: SessionTitleOrigin::SourceSummary,
-                },
-            );
+            result.remember_title(row.session_id, s.trim(), SessionTitleOrigin::SourceSummary);
         }
     }
     Ok(())
@@ -397,5 +387,54 @@ mod claude_borrow_tests {
             serde_json::from_str(r#"{"sessionId":"ordinary\u002did","summary":null}"#).unwrap();
         assert_eq!(escaped.session_id.as_bytes(), b"ordinary-id");
         assert!(escaped.summary.is_none());
+    }
+}
+
+#[cfg(test)]
+mod duplicate_title_tests {
+    use super::*;
+
+    #[test]
+    fn duplicate_index_titles_keep_the_retained_text_storage() {
+        let dir = tempfile::tempdir().unwrap();
+        let codex_path = dir.path().join("session_index.jsonl");
+        let claude_path = dir.path().join("sessions-index.json");
+        let first = "a".repeat(4093);
+        let last = "b".repeat(4093);
+        let write_titles = |title: &str| {
+            fs::write(
+                &codex_path,
+                format!("{{\"id\":\"one\",\"thread_name\":\" {title} \"}}\n"),
+            )
+            .unwrap();
+            fs::write(
+                &claude_path,
+                format!("{{\"entries\":[{{\"sessionId\":\"one\",\"summary\":\" {title} \"}}]}}"),
+            )
+            .unwrap();
+        };
+        let ids = HashSet::from(["one"]);
+        let options = TitleReadOptions::default();
+        let stable = [false, true].map(|claude| {
+            let mut result = TitleReadResult::default();
+            let read = |result: &mut TitleReadResult| {
+                if claude {
+                    claude_index(&claude_path, &ids, &options, result).unwrap();
+                } else {
+                    codex(&codex_path, &ids, &options, result).unwrap();
+                }
+            };
+            write_titles(&first);
+            read(&mut result);
+            let first_address = result.titles["one"].text.as_ptr();
+            read(&mut result);
+            assert_eq!(result.titles["one"].text, first);
+            let remained = result.titles["one"].text.as_ptr() == first_address;
+            write_titles(&last);
+            read(&mut result);
+            assert_eq!(result.titles["one"].text, last);
+            remained
+        });
+        assert_eq!(stable, [true, true]);
     }
 }
