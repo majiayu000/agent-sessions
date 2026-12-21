@@ -20,7 +20,7 @@ pub(crate) fn parse(
                 .ok_or(LineErrorKind::MissingField("payload"))?;
             let session_id = if kind == "session_meta" {
                 state.codex_paginated = match payload.get("history_mode") {
-                    None => false,
+                    None | Some(Value::Null) => false,
                     Some(Value::String(mode)) if mode == "legacy" => false,
                     Some(Value::String(mode)) if mode == "paginated" => true,
                     Some(Value::String(mode)) => {
