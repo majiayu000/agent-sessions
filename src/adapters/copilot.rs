@@ -14,7 +14,10 @@ pub(super) fn copilot(v: &Value, state: &mut State, p: &mut Parsed) -> Result<()
             if let Some(model) = string(d, "selectedModel").or_else(|| string(d, "model")) {
                 state.model = Some(model);
             }
-            let context = d.get("context").unwrap_or(d);
+            let context = d
+                .get("context")
+                .filter(|context| !context.is_null())
+                .unwrap_or(d);
             p.emit(
                 0,
                 Event::Meta(MetaUpdate {
