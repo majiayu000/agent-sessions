@@ -5,7 +5,11 @@ pub(super) fn workbuddy(v: &Value, state: &mut State, p: &mut Parsed) -> Result<
     if let Some(id) = string(v, "sessionId") {
         state.session_id = Some(id);
     }
-    if let Some(model) = v.pointer("/providerData/model").and_then(Value::as_str) {
+    if let Some(model) = v
+        .pointer("/providerData/model")
+        .and_then(Value::as_str)
+        .filter(|model| !model.trim().is_empty())
+    {
         state.model = Some(model.into());
     }
     p.record_id = string(v, "id");

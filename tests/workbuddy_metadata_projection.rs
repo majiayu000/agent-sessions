@@ -41,3 +41,25 @@ fn workbuddy_message_projection_preserves_event_identity() {
     assert_eq!(messages, expected);
     assert_eq!(messages.len(), 3);
 }
+
+#[test]
+fn workbuddy_blank_model_does_not_replace_known_model() {
+    let data = [
+        json!({"type":"message","role":"user","content":"one","providerData":{"model":"known"}}),
+        json!({"type":"message","role":"assistant","content":"two","providerData":{"model":" \t "}}),
+        json!({"type":"message","role":"user","content":"three","providerData":{"model":"replacement"}}),
+    ].map(|event| event.to_string()).join("\n");
+    let reader = read_from(
+        Agent::WorkBuddy,
+        Cursor::new(data.as_bytes()),
+        &ReadOptions::default(),
+    )
+    .unwrap();
+    let models = reader
+        .filter_map(|event| match event.unwrap().value {
+            Event::Meta(meta) => meta.model,
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(models, ["known", "known", "replacement"]);
+}
