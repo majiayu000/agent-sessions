@@ -2,8 +2,12 @@
 use super::*;
 
 pub(super) fn workbuddy(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind> {
-    if let Some(id) = string(v, "sessionId") {
-        state.session_id = Some(id);
+    if let Some(id) = v
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.trim().is_empty())
+    {
+        state.session_id = Some(id.into());
     }
     if let Some(model) = v
         .pointer("/providerData/model")
