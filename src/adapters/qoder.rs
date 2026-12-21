@@ -5,6 +5,7 @@ use super::*;
 pub(super) fn qoder(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind> {
     let kind = v
         .get("type")
+        .filter(|kind| !kind.is_null())
         .or_else(|| v.get("role"))
         .and_then(Value::as_str)
         .ok_or(LineErrorKind::MissingField("type or role"))?;
