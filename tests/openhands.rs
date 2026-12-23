@@ -195,3 +195,38 @@ fn openhands_action_accepts_the_nested_tool_name_without_a_legacy_field() {
         [(Some("c0"), "read_note"), (Some("c1"), "legacy_note")]
     );
 }
+
+#[test]
+fn openhands_null_nested_content_keeps_outer_extended_content() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        json!({"id":"synthetic"}),
+        &[
+            (
+                0,
+                json!({"kind":"MessageEvent","id":"null","llm_message":{"role":"user","content":"Explain","extended_content":null},"extended_content":[{"type":"text","text":"attached context"}]}),
+            ),
+            (
+                1,
+                json!({"kind":"MessageEvent","id":"nested","llm_message":{"role":"user","content":"Nested","extended_content":[{"type":"text","text":"nested context"}]},"extended_content":[]}),
+            ),
+            (
+                2,
+                json!({"kind":"MessageEvent","id":"empty","llm_message":{"role":"user","content":"Empty","extended_content":[]},"extended_content":[{"type":"text","text":"old context"}]}),
+            ),
+        ],
+    );
+    let result = import_session(Agent::OpenHands, dir.path(), &ReadOptions::default()).unwrap();
+    let records = result
+        .events
+        .iter()
+        .filter_map(|e| match &e.value {
+            Event::Content(c) if c.kind == "extended_content" => {
+                Some(e.record_id.as_deref().unwrap())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(records, ["null", "nested"]);
+}

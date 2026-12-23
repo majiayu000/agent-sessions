@@ -114,7 +114,11 @@ fn parse_event(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
             adapters::message(role, &content, m, p)?;
             reasoning(Some(role), m, p);
             for key in ["tool_calls", "extended_content"] {
-                if m.get(key).or_else(|| v.get(key)).is_some_and(nonempty) {
+                if m.get(key)
+                    .filter(|data| !data.is_null())
+                    .or_else(|| v.get(key))
+                    .is_some_and(nonempty)
+                {
                     adapters::native_content(Some(role), key, v, 4, p);
                 }
             }
