@@ -7,6 +7,7 @@ mod anthropic;
 mod cline_cli;
 mod copilot;
 mod cursor;
+mod cursor_prompt;
 mod qoder;
 mod timestamps;
 mod tool_events;
@@ -14,6 +15,7 @@ mod workbuddy;
 use anthropic::anthropic_session;
 use copilot::copilot;
 use cursor::cursor;
+pub(crate) use cursor_prompt::cursor_cli_prompt;
 use qoder::qoder;
 pub(crate) use timestamps::{millis, seconds};
 use tool_events::project_result;
@@ -1200,42 +1202,6 @@ fn grokbot(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
     Ok(())
 }
 
-// AI SDK messages stored by Cursor's checkpoint compactor. Tool bodies must be
-// removed from prose before projection; the original argument/result stays intact.
-pub(crate) fn cursor_cli_prompt(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
-    let Some(blocks) = v.get("content").and_then(Value::as_array) else {
-        return api_message(v, p);
-    };
-    let mut native = v.clone();
-    let mut prose = Vec::new();
-    for (slot, block) in blocks.iter().enumerate() {
-        match block.get("type").and_then(Value::as_str) {
-            Some("tool-call") => call(
-                string(block, "toolCallId"),
-                required(block, "toolName")?,
-                block.get("args").or_else(|| block.get("input")),
-                slot + 3,
-                p,
-            ),
-            Some("tool-result") => result(
-                string(block, "toolCallId"),
-                block
-                    .get("result")
-                    .or_else(|| block.get("output"))
-                    .ok_or(LineErrorKind::MissingField("tool result"))?,
-                block.get("isError").and_then(Value::as_bool),
-                slot + 3,
-                p,
-            )?,
-            _ => prose.push(block.clone()),
-        }
-    }
-    if !prose.is_empty() {
-        native["content"] = Value::Array(prose);
-        api_message(&native, p)?;
-    }
-    Ok(())
-}
 fn zed(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
     let (role, m) = if let Some(m) = v.get("User") {
         (Role::User, m)
