@@ -198,10 +198,16 @@ pub(super) fn import(
             }
             "tool_call_update" => {
                 if p.wants(EventKinds::TOOL_RESULT) {
-                    let output = u.get("rawOutput").or_else(|| u.get("content"));
+                    let raw = u.get("rawOutput");
+                    let content = u.get("content");
+                    // An explicit null rawOutput is not a payload. Keep the
+                    // native ACP content when it is actually present.
+                    let use_content = raw.is_none()
+                        || (raw == Some(&Value::Null) && content.is_some_and(|v| !v.is_null()));
+                    let output = if use_content { content } else { raw };
                     if let Some(output) = output {
                         let projection;
-                        let text_output = if u.get("rawOutput").is_none() {
+                        let text_output = if use_content {
                             let content = output
                                 .as_array()
                                 .ok_or(LineErrorKind::InvalidField("tool.content".into()))?;
