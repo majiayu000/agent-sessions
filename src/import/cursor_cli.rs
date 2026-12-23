@@ -359,7 +359,12 @@ pub(super) fn import(
                     &mut p,
                 )?;
                 if let Some((_, Event::ToolResult(r))) = p.events.last_mut() {
-                    r.text = string(&output, "stdout").unwrap_or_default();
+                    // Keep the existing stdout projection when present; otherwise
+                    // expose stderr diagnostics rather than a blank result.
+                    r.text = string(&output, "stdout")
+                        .filter(|text| !text.is_empty())
+                        .or_else(|| string(&output, "stderr"))
+                        .unwrap_or_default();
                 }
                 src.push(output_source);
             }
