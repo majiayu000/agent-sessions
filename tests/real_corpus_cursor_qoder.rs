@@ -255,3 +255,167 @@ fn qoder_explicit_active_leaf_stays_unknown() {
         1
     );
 }
+
+#[test]
+fn cursor_cli_ai_sdk_typed_tool_outputs_preserve_text_and_error() {
+    let dir = tempfile::tempdir().unwrap();
+    // Root checkpoint's prompt references are field 1. These synthetic AI SDK
+    // ModelMessage parts follow the documented typed output union.
+    let outputs = [
+        (
+            json!({"type":"text","value":"  answer\n第二行 "}),
+            "  answer\n第二行 ",
+            Some(false),
+        ),
+        (
+            json!({"type":"error-text","value":"not found"}),
+            "not found",
+            Some(true),
+        ),
+        (
+            json!({"type":"json","value":{"text":"structured"}}),
+            "",
+            Some(false),
+        ),
+        (
+            json!({"type":"error-json","value":{"message":"failure"}}),
+            "",
+            Some(true),
+        ),
+        (json!("legacy text"), "legacy text", None),
+    ];
+    let blocks: Vec<_> = outputs.iter().enumerate().map(|(i,(output,_,_))|
+        json!({"type":"tool-result","toolCallId":format!("t{i}"),"toolName":"read","output":output})).collect();
+    let prompt = serde_json::to_vec(&json!({"role":"tool","content":blocks})).unwrap();
+    let path = cursor_cli_store(dir.path(), "00", &[(0, pb_bytes(1, &[1])), (1, prompt)]);
+    for include in [EventKinds::ALL, EventKinds::TOOL_RESULT] {
+        let result = import_database(
+            Agent::CursorCli,
+            &path,
+            "s",
+            &ReadOptions {
+                include,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(result.summary.is_supported());
+        let results: Vec<_> = result
+            .events
+            .iter()
+            .filter_map(|event| match &event.value {
+                Event::ToolResult(result) => Some(result),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(results.len(), outputs.len());
+        for (i, (result, (output, text, error))) in results.iter().zip(&outputs).enumerate() {
+            assert_eq!(result.call_id.as_deref(), Some(format!("t{i}").as_str()));
+            assert_eq!(result.output.as_ref(), Some(output));
+            assert_eq!(&result.text, text);
+            assert_eq!(result.is_error, *error);
+        }
+    }
+}
+
+#[test]
+fn cursor_cli_typed_output_preserves_legacy_and_unknown_payloads() {
+    let dir = tempfile::tempdir().unwrap();
+    let samples = [
+        (
+            json!({"result":{"type":"error-text","value":"legacy object"},"output":{"type":"text","value":"ignored"}}),
+            json!({"type":"error-text","value":"legacy object"}),
+            "",
+            None,
+        ),
+        (
+            json!({"output":{"type":"text","value":7}}),
+            json!({"type":"text","value":7}),
+            "",
+            None,
+        ),
+        (
+            json!({"output":{"type":"text"}}),
+            json!({"type":"text"}),
+            "",
+            None,
+        ),
+        (
+            json!({"output":{"type":"future","value":"not text"}}),
+            json!({"type":"future","value":"not text"}),
+            "",
+            None,
+        ),
+        (
+            json!({"output":{"type":"execution-denied","reason":"not approved"}}),
+            json!({"type":"execution-denied","reason":"not approved"}),
+            "",
+            None,
+        ),
+        (
+            json!({"output":{"type":"content","value":[{"type":"text","text":"untouched"}]}}),
+            json!({"type":"content","value":[{"type":"text","text":"untouched"}]}),
+            "",
+            None,
+        ),
+        (
+            json!({"output":{"type":"text","value":""},"isError":true}),
+            json!({"type":"text","value":""}),
+            "",
+            Some(true),
+        ),
+        (
+            json!({"output":{"type":"error-text","value":"reported"},"isError":false}),
+            json!({"type":"error-text","value":"reported"}),
+            "reported",
+            Some(false),
+        ),
+        (
+            json!({"output":{"type":"json","value":null}}),
+            json!({"type":"json","value":null}),
+            "",
+            Some(false),
+        ),
+    ];
+    let blocks: Vec<_> = samples
+        .iter()
+        .enumerate()
+        .map(|(i, (fields, _, _, _))| {
+            let mut block =
+                json!({"type":"tool-result","toolCallId":format!("t{i}"),"toolName":"read"});
+            block
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            block
+        })
+        .collect();
+    let prompt = serde_json::to_vec(&json!({"role":"tool","content":blocks})).unwrap();
+    let path = cursor_cli_store(dir.path(), "00", &[(0, pb_bytes(1, &[1])), (1, prompt)]);
+    let result = import_database(Agent::CursorCli, &path, "s", &ReadOptions::default()).unwrap();
+    let rows: Vec<_> = result
+        .events
+        .iter()
+        .filter_map(|event| match &event.value {
+            Event::ToolResult(result) => Some(result),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), samples.len());
+    for (r, (_, output, text, error)) in rows.iter().zip(&samples) {
+        assert_eq!(r.output.as_ref(), Some(output));
+        assert_eq!(&r.text, text);
+        assert_eq!(r.is_error, *error);
+    }
+    let filtered = import_database(
+        Agent::CursorCli,
+        &path,
+        "s",
+        &ReadOptions {
+            include: EventKinds::MESSAGE,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(filtered.events.is_empty());
+}
