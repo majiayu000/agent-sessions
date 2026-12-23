@@ -71,7 +71,14 @@ impl TitleReadResult {
     fn remember_title(&mut self, id: Cow<'_, str>, text: &str, origin: SessionTitleOrigin) {
         if let Some(previous) = self.titles.get_mut(id.as_ref()) {
             if previous.text != text {
-                previous.text = text.to_owned();
+                // Same-length revisions fit the retained allocation without
+                // extending the lifetime of a larger discarded title.
+                if previous.text.len() == text.len() {
+                    previous.text.clear();
+                    previous.text.push_str(text);
+                } else {
+                    previous.text = text.to_owned();
+                }
             }
             previous.origin = origin;
         } else {
@@ -433,6 +440,11 @@ mod duplicate_title_tests {
             write_titles(&last);
             read(&mut result);
             assert_eq!(result.titles["one"].text, last);
+            assert_eq!(
+                result.titles["one"].text.as_ptr(),
+                first_address,
+                "same-length replacement should reuse existing storage"
+            );
             remained
         });
         assert_eq!(stable, [true, true]);
