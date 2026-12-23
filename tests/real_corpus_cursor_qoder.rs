@@ -419,3 +419,57 @@ fn cursor_cli_typed_output_preserves_legacy_and_unknown_payloads() {
     .unwrap();
     assert!(filtered.events.is_empty());
 }
+
+#[test]
+fn cursor_cli_mixed_prompt_keeps_native_content_and_tool_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocks = json!([
+        {"type":"text","text":"Before"},
+        {"type":"tool-call","toolCallId":"c1","toolName":"read","input":{"path":"demo"}},
+        {"type":"reasoning","text":"Read returned"},
+        {"type":"tool-call","toolCallId":"c2","toolName":"list","input":{}},
+        {"type":"reasoning","text":"List returned"},
+        {"type":"text","text":"After"}
+    ]);
+    let prompt = serde_json::to_vec(&json!({"role":"assistant","content":blocks,
+        "reasoning_content":"summary"}))
+    .unwrap();
+    let path = cursor_cli_store(dir.path(), "00", &[(0, pb_bytes(1, &[1])), (1, prompt)]);
+    for include in [
+        EventKinds::ALL,
+        EventKinds::CONTENT.union(EventKinds::TOOL_CALL),
+    ] {
+        let result = import_database(
+            Agent::CursorCli,
+            &path,
+            "s",
+            &ReadOptions {
+                include,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(result.summary.is_supported());
+        let order: Vec<_> = result
+            .events
+            .iter()
+            .filter_map(|event| match &event.value {
+                Event::ToolCall(call) => call.id.as_deref(),
+                Event::Content(content) if content.kind == "reasoning" => {
+                    content.data["text"].as_str()
+                }
+                Event::Content(content) if content.kind == "reasoning_content" => {
+                    content.data.as_str()
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            order,
+            ["c1", "Read returned", "c2", "List returned", "summary"]
+        );
+        if include == EventKinds::ALL {
+            assert_eq!(texts(&result), [(Role::Assistant, "Before\nAfter")]);
+        }
+    }
+}
