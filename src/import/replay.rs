@@ -117,9 +117,27 @@ pub(super) fn gemini(
                 }
             }
             if let Some(ids) = p.get("removeIds") {
-                for id in messages(ids)? {
-                    let id = id.as_str().ok_or_else(|| invalid("removeIds"))?;
-                    rows.retain(|r| r.value.get("id").and_then(Value::as_str) != Some(id));
+                let ids = messages(ids)?;
+                match ids.as_slice() {
+                    [] => {}
+                    [id] => {
+                        let id = id.as_str().ok_or_else(|| invalid("removeIds"))?;
+                        rows.retain(|r| r.value.get("id").and_then(Value::as_str) != Some(id));
+                    }
+                    _ => {
+                        // Borrow native IDs and keep survivors in their original
+                        // order, without scanning the entire transcript per ID.
+                        let removed: std::collections::HashSet<_> = ids
+                            .iter()
+                            .map(|id| id.as_str().ok_or_else(|| invalid("removeIds")))
+                            .collect::<Result<_, _>>()?;
+                        rows.retain(|r| {
+                            !r.value
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .is_some_and(|id| removed.contains(id))
+                        });
+                    }
                 }
             }
             if let Some(ids) = p.get("orderIds") {
