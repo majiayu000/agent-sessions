@@ -19,10 +19,12 @@ pub(super) fn project_tools(blocks: &[Value], p: &mut Parsed) -> Result<(), Line
                 p,
             );
         }
-        if matches!(
-            s.get("status").and_then(Value::as_str),
-            Some("completed" | "error")
-        ) {
+        if p.wants(EventKinds::TOOL_RESULT)
+            && matches!(
+                s.get("status").and_then(Value::as_str),
+                Some("completed" | "error")
+            )
+        {
             let failed = s["status"] == "error";
             let output = s.get("output");
             // A failed tool may retain a null output placeholder alongside
