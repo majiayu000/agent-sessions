@@ -419,3 +419,100 @@ fn cursor_cli_typed_output_preserves_legacy_and_unknown_payloads() {
     .unwrap();
     assert!(filtered.events.is_empty());
 }
+
+fn cursor_cli_checkpoint_projection(
+    mask: EventKinds,
+    call: serde_json::Value,
+    result: serde_json::Value,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let prompt = serde_json::to_vec(
+        &json!({"role":"assistant","content":[{"type":"text","text":"note"},call,result]}),
+    )
+    .unwrap();
+    let path = cursor_cli_store(dir.path(), "00", &[(0, pb_bytes(1, &[1])), (1, prompt)]);
+    let options = ReadOptions {
+        include: mask,
+        ..Default::default()
+    };
+    let projected = import_database(Agent::CursorCli, &path, "s", &options).unwrap();
+    assert!(projected.summary.is_supported());
+    assert_eq!(projected.events.len(), 1);
+    assert!(match &projected.events[0].value {
+        Event::ToolCall(c) => mask == EventKinds::TOOL_CALL && c.name == "read",
+        Event::ToolResult(r) => mask == EventKinds::TOOL_RESULT && r.text == "done",
+        Event::Message(m) => mask == EventKinds::MESSAGE && m.first_text() == Some("note"),
+        _ => false,
+    });
+    assert!(import_database(Agent::CursorCli, &path, "s", &ReadOptions::default()).is_err());
+}
+
+#[test]
+fn cursor_cli_checkpoint_call_only_skips_unselected_result_validation() {
+    cursor_cli_checkpoint_projection(
+        EventKinds::TOOL_CALL,
+        json!({"type":"tool-call","toolCallId":"c","toolName":"read","args":{}}),
+        json!({"type":"tool-result","toolCallId":"c"}),
+    );
+}
+
+#[test]
+fn cursor_cli_checkpoint_result_only_skips_unselected_call_validation() {
+    cursor_cli_checkpoint_projection(
+        EventKinds::TOOL_RESULT,
+        json!({"type":"tool-call","toolCallId":"c","args":{}}),
+        json!({"type":"tool-result","toolCallId":"c","output":"done"}),
+    );
+}
+
+#[test]
+fn cursor_cli_checkpoint_message_only_skips_unselected_tool_validation() {
+    cursor_cli_checkpoint_projection(
+        EventKinds::MESSAGE,
+        json!({"type":"tool-call","toolCallId":"c","args":{}}),
+        json!({"type":"tool-result","toolCallId":"c"}),
+    );
+}
+
+#[test]
+fn cursor_cli_checkpoint_valid_projection_matches_full_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let prompt = serde_json::to_vec(&json!({"role":"assistant","content":[
+        {"type":"text","text":"note"},
+        {"type":"tool-call","toolCallId":"c","toolName":"read","args":{}},
+        {"type":"tool-result","toolCallId":"c","output":{"type":"text","value":"done"}}
+    ]}))
+    .unwrap();
+    let path = cursor_cli_store(dir.path(), "00", &[(0, pb_bytes(1, &[1])), (1, prompt)]);
+    let all = import_database(Agent::CursorCli, &path, "s", &ReadOptions::default()).unwrap();
+    for mask in [
+        EventKinds::MESSAGE,
+        EventKinds::TOOL_CALL,
+        EventKinds::TOOL_RESULT,
+    ] {
+        let filtered = import_database(
+            Agent::CursorCli,
+            &path,
+            "s",
+            &ReadOptions {
+                include: mask,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let expected: Vec<_> = all
+            .events
+            .iter()
+            .filter(|e| {
+                matches!(
+                    (&e.value, mask),
+                    (Event::Message(_), EventKinds::MESSAGE)
+                        | (Event::ToolCall(_), EventKinds::TOOL_CALL)
+                        | (Event::ToolResult(_), EventKinds::TOOL_RESULT)
+                )
+            })
+            .cloned()
+            .collect();
+        assert_eq!(filtered.events, expected);
+    }
+}
