@@ -8,6 +8,7 @@ mod cline_cli;
 mod copilot;
 mod cursor;
 mod cursor_prompt;
+mod opencode_tools;
 mod qoder;
 mod timestamps;
 mod tool_events;
@@ -988,38 +989,7 @@ fn opencode(
     } else {
         p.unknown.push(format!("role:{role}"));
     }
-    let want_tools = p.wants(EventKinds::TOOL_CALL) || p.wants(EventKinds::TOOL_RESULT);
-    for (i, b) in blocks.iter().enumerate() {
-        if !want_tools || b.get("type").and_then(Value::as_str) != Some("tool") {
-            continue;
-        }
-        let s = b
-            .get("state")
-            .ok_or(LineErrorKind::MissingField("tool.state"))?;
-        if p.wants(EventKinds::TOOL_CALL) {
-            call(
-                string(b, "callID"),
-                required(b, "tool")?,
-                s.get("input"),
-                3 + 2 * i,
-                p,
-            );
-        }
-        if matches!(
-            s.get("status").and_then(Value::as_str),
-            Some("completed" | "error")
-        ) {
-            result(
-                string(b, "callID"),
-                s.get("output")
-                    .or_else(|| s.get("error"))
-                    .ok_or(LineErrorKind::MissingField("tool.output"))?,
-                Some(s["status"] == "error"),
-                4 + 2 * i,
-                p,
-            )?;
-        }
-    }
+    opencode_tools::project_tools(blocks, p)?;
     if p.wants(EventKinds::USAGE)
         && let Some(u) = info.get("tokens")
     {
