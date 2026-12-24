@@ -286,6 +286,7 @@ pub(crate) fn gemini_usage(
 enum ApiFormat {
     Standard,
     ClineCli,
+    Qwen,
 }
 
 fn api_tools(content: &Value, p: &mut Parsed, format: ApiFormat) -> Result<(), LineErrorKind> {
@@ -338,14 +339,7 @@ fn api_tools(content: &Value, p: &mut Parsed, format: ApiFormat) -> Result<(), L
         if p.wants(EventKinds::TOOL_RESULT)
             && let Some(r) = b.get("functionResponse")
         {
-            result(
-                string(r, "id"),
-                r.get("response")
-                    .ok_or(LineErrorKind::MissingField("functionResponse.response"))?,
-                None,
-                3 + i,
-                p,
-            )?;
+            tool_events::native_api_result(format, r, 3 + i, p)?;
         }
     }
     Ok(())
@@ -650,7 +644,7 @@ fn qwen(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKin
                         p,
                     )?;
                 }
-                api_tools(parts, p, ApiFormat::Standard)?;
+                api_tools(parts, p, ApiFormat::Qwen)?;
             }
             if let Some(u) = v.get("usageMetadata") {
                 gemini_usage(u, false, state.model.clone(), p.message_id.clone(), p)?;
