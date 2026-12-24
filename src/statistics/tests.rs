@@ -54,3 +54,48 @@ fn selective_decode_preserves_selected_events_and_native_metadata() {
         }
     }
 }
+
+#[test]
+fn selective_usage_retains_identity_and_fallback_baselines() {
+    let opts = ReadOptions {
+        accounting: AccountingPolicy::UsageStatistics,
+        include: EventKinds::META.union(EventKinds::USAGE),
+        ..Default::default()
+    };
+    let mut normal = State::default();
+    let mut selective = State::default();
+    let rows = [
+        json!({"type":"session_meta","payload":{"id":"synthetic-session","model":"synthetic-model"}}),
+        json!({"type":"turn_context","payload":{"model":"fixture-model"}}),
+        json!({"type":"event_msg","timestamp":"2026-01-01T00:00:00Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100}}}}),
+        json!({"type":"event_msg","timestamp":"2026-01-01T00:00:00Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1}}}}),
+        json!({"type":"event_msg","timestamp":"2026-01-01T00:00:00Z","payload":{"type":"token_count","info":{"model":"changed","total_token_usage":{"input_tokens":100}}}}),
+        json!({"type":"event_msg","timestamp":"2026-01-01T00:00:00Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":90}}}}),
+        json!({"type":"event_msg","timestamp":"2026-01-01T00:00:00Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":110},"last_token_usage":{"input_tokens":20}}}}),
+    ];
+    for row in rows {
+        let expected = parse(
+            Agent::Codex,
+            &row,
+            &mut normal,
+            opts.codex_usage,
+            opts.include,
+            opts.accounting,
+        )
+        .unwrap();
+        let actual = decode(
+            Agent::Codex,
+            row.to_string().as_bytes(),
+            &mut selective,
+            &opts,
+        )
+        .unwrap_or_else(|_| panic!("valid record rejected"));
+        assert_eq!(actual.events, expected.events);
+        assert_eq!(actual.unknown, expected.unknown);
+        assert_eq!(actual.ignored, expected.ignored);
+        assert_eq!(selective.session_id, normal.session_id);
+        assert_eq!(selective.model, normal.model);
+        assert_eq!(selective.previous, normal.previous);
+        assert_eq!(selective.broken_usage, normal.broken_usage);
+    }
+}
