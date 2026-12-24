@@ -1,5 +1,5 @@
 //! Shared projection of native tool calls and results into typed events.
-use super::{PartText, project_parts};
+use super::{ApiFormat, PartText, project_parts, string};
 use crate::parser::Parsed;
 use crate::*;
 use serde_json::Value;
@@ -71,4 +71,39 @@ pub(super) fn project_result(
         }),
     );
     Ok(())
+}
+
+// Qwen's native function response stores model-facing text in output or error.
+// Explicit generic text/content still wins; retain the full response object.
+pub(super) fn native_api_result(
+    format: ApiFormat,
+    function_response: &Value,
+    slot: usize,
+    p: &mut Parsed,
+) -> Result<(), LineErrorKind> {
+    let id = string(function_response, "id");
+    let response = function_response
+        .get("response")
+        .ok_or(LineErrorKind::MissingField("functionResponse.response"))?;
+    if matches!(format, ApiFormat::Qwen)
+        && response.get("text").is_none_or(Value::is_null)
+        && response.get("content").is_none_or(Value::is_null)
+        && let Some(text) = response
+            .get("output")
+            .and_then(Value::as_str)
+            .or_else(|| response.get("error").and_then(Value::as_str))
+    {
+        p.emit(
+            slot,
+            Event::ToolResult(ToolResult {
+                call_id: id,
+                is_error: None,
+                text: text.to_owned(),
+                output: Some(response.clone()),
+            }),
+        );
+        Ok(())
+    } else {
+        result(id, response, None, slot, p)
+    }
 }
