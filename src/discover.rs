@@ -28,7 +28,12 @@ pub struct Discovery {
 impl SessionFile {
     /// Explicit host selection for hooks and nonstandard roots.
     pub fn inspect(agent: Agent, path: impl Into<PathBuf>) -> io::Result<Self> {
-        let path = path.into();
+        Self::inspect_relative(agent, path.into(), None)
+    }
+
+    // Configured roots define the beginning of the native session layout.
+    // Explicit path inspection intentionally keeps its original classification.
+    fn inspect_relative(agent: Agent, path: PathBuf, root: Option<&Path>) -> io::Result<Self> {
         let meta = fs::symlink_metadata(&path)?;
         if !meta.is_file() {
             return Err(io::Error::new(
@@ -36,7 +41,10 @@ impl SessionFile {
                 "session path is not a regular file",
             ));
         }
-        let kind = if path.components().any(|p| p.as_os_str() == "subagents") {
+        let scope = root
+            .and_then(|r| path.strip_prefix(r).ok())
+            .unwrap_or(&path);
+        let kind = if scope.components().any(|p| p.as_os_str() == "subagents") {
             FileKind::Subagent
         } else {
             FileKind::Main
@@ -80,8 +88,8 @@ pub fn classify(path: &Path, roots: &Roots) -> io::Result<Option<SessionFile>> {
         return Ok(None);
     }
     for (agent, root) in scan_roots(roots) {
-        if path.starts_with(root) {
-            return SessionFile::inspect(agent, path).map(Some);
+        if path.starts_with(&root) {
+            return SessionFile::inspect_relative(agent, path.to_owned(), Some(&root)).map(Some);
         }
     }
     Ok(None)
@@ -117,6 +125,7 @@ fn scan_directory(
     if !filter.agents.is_empty() && !filter.agents.contains(&agent) {
         return;
     }
+    let configured_root = optional.then_some(root);
     let skip_tagged_subagents = optional && !filter.include_subagents;
     let mut pending = vec![(root.to_path_buf(), optional)];
     while let Some((dir, optional)) = pending.pop() {
@@ -179,7 +188,7 @@ fn scan_directory(
                     pending.push((path, false));
                 }
             } else if ty.is_file() && is_session_path(agent, root, &path) {
-                match SessionFile::inspect(agent, &path) {
+                match SessionFile::inspect_relative(agent, path.clone(), configured_root) {
                     Ok(file)
                         if filter.modified_after.is_none_or(|t| file.modified >= t)
                             && (!skip_tagged_subagents || file.kind == FileKind::Main) =>
