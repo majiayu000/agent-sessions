@@ -110,8 +110,10 @@ fn parse_event(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
             let role = Role::parse(required(m, "role")?)
                 .ok_or_else(|| LineErrorKind::InvalidField("llm_message.role".into()))?;
             p.message_id = string(v, "llm_response_id");
-            let content = without_cache_hint(m.get("content").unwrap_or(&Value::Null));
-            adapters::message(role, &content, m, p)?;
+            if p.wants(EventKinds::MESSAGE) || p.wants(EventKinds::CONTENT) {
+                let content = without_cache_hint(m.get("content").unwrap_or(&Value::Null));
+                adapters::message(role, &content, m, p)?;
+            }
             reasoning(Some(role), m, p);
             for key in ["tool_calls", "extended_content"] {
                 if m.get(key)
@@ -126,7 +128,9 @@ fn parse_event(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
         "ActionEvent" => {
             p.message_id = string(v, "llm_response_id");
             // `thought` is the assistant text shown alongside the tool call.
-            if let Some(thought) = v.get("thought").filter(|t| nonempty(t)) {
+            if (p.wants(EventKinds::MESSAGE) || p.wants(EventKinds::CONTENT))
+                && let Some(thought) = v.get("thought").filter(|t| nonempty(t))
+            {
                 let thought = without_cache_hint(thought);
                 adapters::message(Role::Assistant, &thought, &Value::Null, p)?;
             }
