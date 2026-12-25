@@ -132,32 +132,28 @@ fn compact_users(mut rows: Vec<MessageRow>) -> Vec<MessageRow> {
     {
         return rows;
     }
-    let (mut tail, mut remaining, mut head_end, mut boundary) =
-        (Vec::new(), 18_000, rows.len(), None);
-    for (i, r) in rows.iter().enumerate().rev() {
-        if remaining == 0 {
+    let (mut tail, mut remaining) = (Vec::new(), 18_000);
+    // The journal rows are already owned. Move complete retained prompts
+    // instead of cloning them, and leave the remaining prefix in place.
+    while remaining > 0 {
+        let Some(r) = rows.pop() else {
             break;
-        }
-        head_end = i;
+        };
         let tokens = message_tokens(&r.message);
         if tokens <= remaining {
-            tail.push(r.clone());
+            tail.push(r);
             remaining -= tokens;
         } else {
             let text = text_of(&r.message);
             let suffix = truncate(&text, remaining, true);
-            boundary = Some(replace_text(r, text[..text.len() - suffix.len()].into()));
-            tail.push(replace_text(r, suffix));
+            rows.push(replace_text(&r, text[..text.len() - suffix.len()].into()));
+            tail.push(replace_text(&r, suffix));
             break;
         }
     }
     tail.reverse();
-    let mut candidates = rows[..head_end].to_vec();
-    if let Some(r) = boundary {
-        candidates.push(r);
-    }
     let (mut head, mut remaining) = (Vec::new(), 2000);
-    for r in candidates {
+    for r in rows {
         if remaining == 0 {
             break;
         }
