@@ -55,3 +55,45 @@ fn compaction_preserves_mixed_utf8_prefix_and_suffix_boundaries() {
         assert_eq!(messages, [head.as_str(), tail.as_str(), "summary"]);
     }
 }
+
+#[test]
+fn compaction_preserves_multiple_prompt_rows_and_sources() {
+    for length in [7992, 7996] {
+        let texts: Vec<_> = (0..20)
+            .map(|i| format!("{i:04}{}", "x".repeat(length - 8)) + &format!("{i:04}"))
+            .collect();
+        let mut input = String::new();
+        for (i, text) in texts.iter().enumerate() {
+            input += &json!({"type":"context.append_message","time":1700000000000u64+i as u64,
+                "message":{"id":format!("u{i}"),"role":"user","content":[{"type":"text","text":text}]}}).to_string();
+            input.push('\n');
+        }
+        input += &json!({"type":"context.apply_compaction","summary":"summary","compactedCount":20,"keptUserMessageCount":20}).to_string();
+        input.push('\n');
+        let result =
+            import_session_from(Agent::KimiCli, Cursor::new(input), &ReadOptions::default())
+                .unwrap();
+        let messages: Vec<_> = result
+            .events
+            .iter()
+            .filter_map(|e| match &e.value {
+                Event::Message(m) if !m.text.is_empty() => Some((e, m.text.as_str())),
+                _ => None,
+            })
+            .collect();
+        let mut expected = vec![(0, texts[0].as_str())];
+        if length == 7992 {
+            expected.push((1, &texts[1][..4]));
+            expected.push((10, &texts[10][length - 36..]));
+        }
+        expected.extend((11..20).map(|i| (i, texts[i].as_str())));
+        assert_eq!(messages.len(), expected.len() + 1);
+        for ((event, text), (i, expected_text)) in messages.iter().zip(expected) {
+            assert_eq!(*text, expected_text);
+            assert_eq!(event.message_id.as_deref(), Some(format!("u{i}").as_str()));
+            assert_eq!(event.at.unwrap().as_millisecond(), 1700000000000 + i as i64);
+            assert_eq!(event.sources.len(), 1);
+        }
+        assert_eq!(messages.last().unwrap().1, "summary");
+    }
+}
