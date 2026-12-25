@@ -5,14 +5,14 @@ pub(super) fn workbuddy(v: &Value, state: &mut State, p: &mut Parsed) -> Result<
     if let Some(id) = v
         .get("sessionId")
         .and_then(Value::as_str)
-        .filter(|id| !id.trim().is_empty())
+        .filter(|id| !id.trim().is_empty() && state.session_id.as_deref() != Some(*id))
     {
         state.session_id = Some(id.into());
     }
     if let Some(model) = v
         .pointer("/providerData/model")
         .and_then(Value::as_str)
-        .filter(|model| !model.trim().is_empty())
+        .filter(|model| !model.trim().is_empty() && state.model.as_deref() != Some(*model))
     {
         state.model = Some(model.into());
     }
@@ -81,4 +81,43 @@ pub(super) fn workbuddy(v: &Value, state: &mut State, p: &mut Parsed) -> Result<
         other => p.unknown.push(format!("workbuddy:{other}")),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn repeated_metadata_retains_owned_state_strings() {
+        let row =
+            json!({"type":"message","sessionId":"known-id","providerData":{"model":"known-model"}});
+        let mut state = State::default();
+        let mut p = Parsed {
+            include: EventKinds::META,
+            ..Default::default()
+        };
+        workbuddy(&row, &mut state, &mut p).unwrap();
+        let before = (
+            state.session_id.as_ref().unwrap().as_ptr(),
+            state.model.as_ref().unwrap().as_ptr(),
+        );
+        workbuddy(&row, &mut state, &mut p).unwrap();
+        assert_eq!(
+            before,
+            (
+                state.session_id.as_ref().unwrap().as_ptr(),
+                state.model.as_ref().unwrap().as_ptr()
+            )
+        );
+        let changed =
+            json!({"type":"message","sessionId":"new-id","providerData":{"model":"new-model"}});
+        workbuddy(&changed, &mut state, &mut p).unwrap();
+        assert_eq!(state.session_id.as_deref(), Some("new-id"));
+        assert_eq!(state.model.as_deref(), Some("new-model"));
+        let blank = json!({"type":"message","sessionId":"  ","providerData":{"model":"\t"}});
+        workbuddy(&blank, &mut state, &mut p).unwrap();
+        assert_eq!(state.session_id.as_deref(), Some("new-id"));
+        assert_eq!(state.model.as_deref(), Some("new-model"));
+    }
 }
