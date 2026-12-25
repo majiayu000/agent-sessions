@@ -233,3 +233,56 @@ fn configured_roots_named_subagents_do_not_hide_main_sessions() {
         3
     );
 }
+
+#[test]
+fn discovery_preserves_owned_paths_and_metadata_when_filtering() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("subagents").join("synthetic");
+    fs::create_dir_all(root.join("subagents")).unwrap();
+    for relative in [
+        "one.jsonl",
+        "two.jsonl",
+        "subagents/child.jsonl",
+        "ignored.txt",
+    ] {
+        fs::write(root.join(relative), b"{}\n").unwrap();
+    }
+    let all = discover_directory(
+        Agent::Codex,
+        &root,
+        &DiscoverFilter {
+            include_subagents: true,
+            ..Default::default()
+        },
+    );
+    assert!(all.errors.is_empty());
+    assert_eq!(all.files.len(), 3);
+    for file in all.files {
+        let inspected = SessionFile::inspect(Agent::Codex, &file.path).unwrap();
+        assert_eq!(file.path, inspected.path);
+        assert_eq!(file.kind, inspected.kind);
+        assert_eq!(file.size, inspected.size);
+        assert_eq!(file.modified, inspected.modified);
+    }
+    let filtered = discover_directory(
+        Agent::Codex,
+        &root,
+        &DiscoverFilter {
+            modified_after: Some(std::time::SystemTime::now() + std::time::Duration::from_secs(60)),
+            ..Default::default()
+        },
+    );
+    assert!(filtered.files.is_empty() && filtered.errors.is_empty());
+    assert_eq!(
+        SessionFile::inspect(Agent::Codex, root.join("absent.jsonl"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::NotFound
+    );
+    assert_eq!(
+        SessionFile::inspect(Agent::Codex, &root)
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+}

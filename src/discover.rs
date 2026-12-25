@@ -28,17 +28,27 @@ pub struct Discovery {
 impl SessionFile {
     /// Explicit host selection for hooks and nonstandard roots.
     pub fn inspect(agent: Agent, path: impl Into<PathBuf>) -> io::Result<Self> {
-        Self::inspect_relative(agent, path.into(), None)
+        Self::inspect_relative(agent, path.into(), None).map_err(|(_, source)| source)
     }
 
     // Configured roots define the beginning of the native session layout.
     // Explicit path inspection intentionally keeps its original classification.
-    fn inspect_relative(agent: Agent, path: PathBuf, root: Option<&Path>) -> io::Result<Self> {
-        let meta = fs::symlink_metadata(&path)?;
+    fn inspect_relative(
+        agent: Agent,
+        path: PathBuf,
+        root: Option<&Path>,
+    ) -> Result<Self, (PathBuf, io::Error)> {
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(source) => return Err((path, source)),
+        };
         if !meta.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "session path is not a regular file",
+            return Err((
+                path,
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "session path is not a regular file",
+                ),
             ));
         }
         let scope = root
@@ -49,12 +59,16 @@ impl SessionFile {
         } else {
             FileKind::Main
         };
+        let modified = match meta.modified() {
+            Ok(modified) => modified,
+            Err(source) => return Err((path, source)),
+        };
         Ok(Self {
             agent,
             path,
             kind,
             size: meta.len(),
-            modified: meta.modified()?,
+            modified,
         })
     }
 }
@@ -89,7 +103,9 @@ pub fn classify(path: &Path, roots: &Roots) -> io::Result<Option<SessionFile>> {
     }
     for (agent, root) in scan_roots(roots) {
         if path.starts_with(&root) {
-            return SessionFile::inspect_relative(agent, path.to_owned(), Some(&root)).map(Some);
+            return SessionFile::inspect_relative(agent, path.to_owned(), Some(&root))
+                .map(Some)
+                .map_err(|(_, source)| source);
         }
     }
     Ok(None)
@@ -188,7 +204,7 @@ fn scan_directory(
                     pending.push((path, false));
                 }
             } else if ty.is_file() && is_session_path(agent, root, &path) {
-                match SessionFile::inspect_relative(agent, path.clone(), configured_root) {
+                match SessionFile::inspect_relative(agent, path, configured_root) {
                     Ok(file)
                         if filter.modified_after.is_none_or(|t| file.modified >= t)
                             && (!skip_tagged_subagents || file.kind == FileKind::Main) =>
@@ -196,7 +212,7 @@ fn scan_directory(
                         result.files.push(file)
                     }
                     Ok(_) => {}
-                    Err(source) => result.errors.push(DiscoverError {
+                    Err((path, source)) => result.errors.push(DiscoverError {
                         agent,
                         path,
                         source,
