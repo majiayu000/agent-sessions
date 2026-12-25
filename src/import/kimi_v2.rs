@@ -87,27 +87,34 @@ fn message_tokens(m: &Value) -> usize {
     tokens
 }
 fn truncate(text: &str, budget: usize, suffix: bool) -> String {
-    let mut chars: Vec<_> = text.chars().collect();
-    if suffix {
-        chars.reverse();
-    }
-    let (mut ascii, mut other, mut end) = (0_usize, 0_usize, 0);
-    for c in &chars {
+    let (mut ascii, mut other) = (0_usize, 0_usize);
+    let mut fits = |c: char| {
         if c.is_ascii() {
             ascii += 1;
         } else {
             other += 1;
         }
-        if ascii.div_ceil(4) + other > budget {
-            break;
-        }
-        end += 1;
-    }
-    chars.truncate(end);
+        ascii.div_ceil(4) + other <= budget
+    };
     if suffix {
-        chars.reverse();
+        let mut start = text.len();
+        for (i, c) in text.char_indices().rev() {
+            if !fits(c) {
+                break;
+            }
+            start = i;
+        }
+        text[start..].into()
+    } else {
+        let mut end = 0;
+        for (i, c) in text.char_indices() {
+            if !fits(c) {
+                break;
+            }
+            end = i + c.len_utf8();
+        }
+        text[..end].into()
     }
-    chars.into_iter().collect()
 }
 fn replace_text(row: &MessageRow, text: String) -> MessageRow {
     let mut row = row.clone();
