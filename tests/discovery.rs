@@ -182,3 +182,54 @@ fn native_session_discovery_ignores_log_names_above_the_selected_root() {
         );
     }
 }
+
+#[test]
+fn configured_roots_named_subagents_do_not_hide_main_sessions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let roots = Roots::from_home(&tmp.path().join("subagents").join("profile"));
+    for (agent, root) in [
+        (
+            Agent::ClaudeCode,
+            roots.claude.as_ref().unwrap().join("projects"),
+        ),
+        (Agent::Codex, roots.codex.as_ref().unwrap().join("sessions")),
+        (
+            Agent::Codex,
+            roots.codex.as_ref().unwrap().join("archived_sessions"),
+        ),
+    ] {
+        for rel in ["p/main.jsonl", "p/subagents/child.jsonl"] {
+            let path = root.join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, b"{}\n").unwrap();
+        }
+        for (rel, kind) in [
+            ("p/main.jsonl", FileKind::Main),
+            ("p/subagents/child.jsonl", FileKind::Subagent),
+        ] {
+            let file = classify(&root.join(rel), &roots).unwrap().unwrap();
+            assert_eq!(file.agent, agent);
+            assert_eq!(file.kind, kind);
+        }
+    }
+    let ordinary = discover(&roots, &DiscoverFilter::default());
+    assert!(ordinary.errors.is_empty());
+    assert_eq!(ordinary.files.len(), 3);
+    assert!(ordinary.files.iter().all(|f| f.kind == FileKind::Main));
+    let all = discover(
+        &roots,
+        &DiscoverFilter {
+            include_subagents: true,
+            ..Default::default()
+        },
+    );
+    assert!(all.errors.is_empty());
+    assert_eq!(all.files.len(), 6);
+    assert_eq!(
+        all.files
+            .iter()
+            .filter(|f| f.kind == FileKind::Subagent)
+            .count(),
+        3
+    );
+}
