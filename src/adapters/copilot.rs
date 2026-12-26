@@ -14,21 +14,23 @@ pub(super) fn copilot(v: &Value, state: &mut State, p: &mut Parsed) -> Result<()
             if let Some(model) = string(d, "selectedModel").or_else(|| string(d, "model")) {
                 state.model = Some(model);
             }
-            let context = d
-                .get("context")
-                .filter(|context| !context.is_null())
-                .unwrap_or(d);
-            p.emit(
-                0,
-                Event::Meta(MetaUpdate {
-                    session_id: state.session_id.clone(),
-                    model: state.model.clone(),
-                    cwd: string(context, "cwd"),
-                    git_branch: string(context, "branch"),
-                    agent_version: string(d, "copilotVersion"),
-                    ..Default::default()
-                }),
-            );
+            if p.wants(EventKinds::META) {
+                let context = d
+                    .get("context")
+                    .filter(|context| !context.is_null())
+                    .unwrap_or(d);
+                p.emit(
+                    0,
+                    Event::Meta(MetaUpdate {
+                        session_id: state.session_id.clone(),
+                        model: state.model.clone(),
+                        cwd: string(context, "cwd"),
+                        git_branch: string(context, "branch"),
+                        agent_version: string(d, "copilotVersion"),
+                        ..Default::default()
+                    }),
+                );
+            }
         }
         "user.message" | "assistant.message" | "system.message" => {
             let role = match kind {
@@ -107,13 +109,15 @@ pub(super) fn copilot(v: &Value, state: &mut State, p: &mut Parsed) -> Result<()
         }
         "session.model_change" => {
             state.model = string(d, "newModel");
-            p.emit(
-                0,
-                Event::Meta(MetaUpdate {
-                    model: state.model.clone(),
-                    ..Default::default()
-                }),
-            );
+            if p.wants(EventKinds::META) {
+                p.emit(
+                    0,
+                    Event::Meta(MetaUpdate {
+                        model: state.model.clone(),
+                        ..Default::default()
+                    }),
+                );
+            }
         }
         "assistant.reasoning" | "assistant.reasoning_delta" => {
             native_content(Some(Role::Assistant), kind, d, 1, p)
