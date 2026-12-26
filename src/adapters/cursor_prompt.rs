@@ -9,6 +9,7 @@ pub(crate) fn cursor_cli_prompt(v: &Value, p: &mut Parsed) -> Result<(), LineErr
     };
     let mut native = v.clone();
     let mut prose = Vec::new();
+    let mut prose_indices = Vec::new();
     for (slot, block) in blocks.iter().enumerate() {
         match block.get("type").and_then(Value::as_str) {
             Some("tool-call") if p.wants(EventKinds::TOOL_CALL) => call(
@@ -22,12 +23,28 @@ pub(crate) fn cursor_cli_prompt(v: &Value, p: &mut Parsed) -> Result<(), LineErr
                 prompt_tool_result(block, slot + 3, p)?;
             }
             Some("tool-call" | "tool-result") => {}
-            _ => prose.push(block.clone()),
+            _ => {
+                prose_indices.push(slot);
+                prose.push(block.clone());
+            }
         }
     }
     if !prose.is_empty() {
         native["content"] = Value::Array(prose);
+        let start = p.events.len();
         api_message(&native, p)?;
+        // api_message sees compacted prose, but its block slots must still
+        // refer to the original mixed prompt. Trailing metadata/tool arrays
+        // also start after the full native block array.
+        for (slot, _) in &mut p.events[start..] {
+            if *slot >= 3 {
+                let index = *slot - 3;
+                *slot = 3 + prose_indices
+                    .get(index)
+                    .copied()
+                    .unwrap_or_else(|| blocks.len() + index - prose_indices.len());
+            }
+        }
     }
     Ok(())
 }

@@ -87,27 +87,34 @@ fn message_tokens(m: &Value) -> usize {
     tokens
 }
 fn truncate(text: &str, budget: usize, suffix: bool) -> String {
-    let mut chars: Vec<_> = text.chars().collect();
-    if suffix {
-        chars.reverse();
-    }
-    let (mut ascii, mut other, mut end) = (0_usize, 0_usize, 0);
-    for c in &chars {
+    let (mut ascii, mut other) = (0_usize, 0_usize);
+    let mut fits = |c: char| {
         if c.is_ascii() {
             ascii += 1;
         } else {
             other += 1;
         }
-        if ascii.div_ceil(4) + other > budget {
-            break;
-        }
-        end += 1;
-    }
-    chars.truncate(end);
+        ascii.div_ceil(4) + other <= budget
+    };
     if suffix {
-        chars.reverse();
+        let mut start = text.len();
+        for (i, c) in text.char_indices().rev() {
+            if !fits(c) {
+                break;
+            }
+            start = i;
+        }
+        text[start..].into()
+    } else {
+        let mut end = 0;
+        for (i, c) in text.char_indices() {
+            if !fits(c) {
+                break;
+            }
+            end = i + c.len_utf8();
+        }
+        text[..end].into()
     }
-    chars.into_iter().collect()
 }
 fn replace_text(row: &MessageRow, text: String) -> MessageRow {
     let mut row = row.clone();
@@ -125,32 +132,28 @@ fn compact_users(mut rows: Vec<MessageRow>) -> Vec<MessageRow> {
     {
         return rows;
     }
-    let (mut tail, mut remaining, mut head_end, mut boundary) =
-        (Vec::new(), 18_000, rows.len(), None);
-    for (i, r) in rows.iter().enumerate().rev() {
-        if remaining == 0 {
+    let (mut tail, mut remaining) = (Vec::new(), 18_000);
+    // The journal rows are already owned. Move complete retained prompts
+    // instead of cloning them, and leave the remaining prefix in place.
+    while remaining > 0 {
+        let Some(r) = rows.pop() else {
             break;
-        }
-        head_end = i;
+        };
         let tokens = message_tokens(&r.message);
         if tokens <= remaining {
-            tail.push(r.clone());
+            tail.push(r);
             remaining -= tokens;
         } else {
             let text = text_of(&r.message);
             let suffix = truncate(&text, remaining, true);
-            boundary = Some(replace_text(r, text[..text.len() - suffix.len()].into()));
-            tail.push(replace_text(r, suffix));
+            rows.push(replace_text(&r, text[..text.len() - suffix.len()].into()));
+            tail.push(replace_text(&r, suffix));
             break;
         }
     }
     tail.reverse();
-    let mut candidates = rows[..head_end].to_vec();
-    if let Some(r) = boundary {
-        candidates.push(r);
-    }
     let (mut head, mut remaining) = (Vec::new(), 2000);
-    for r in candidates {
+    for r in rows {
         if remaining == 0 {
             break;
         }

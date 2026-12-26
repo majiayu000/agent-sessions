@@ -106,16 +106,21 @@ pub fn read_raw_from<R: BufRead>(
 impl<R: BufRead> Iterator for RawReader<R> {
     type Item = Result<RawRecord, StreamError>;
     fn next(&mut self) -> Option<Self::Item> {
+        self.next_with_buffer(Vec::new())
+    }
+}
+impl<R: BufRead> RawReader<R> {
+    // Typed readers can return a previously consumed line's backing buffer.
+    // Public raw callers continue to receive independently owned records.
+    pub(crate) fn next_with_buffer(
+        &mut self,
+        bytes: Vec<u8>,
+    ) -> Option<Result<RawRecord, StreamError>> {
         if self.ended {
             return None;
         }
         let start = self.summary.bytes_read;
-        match read_record(
-            &mut self.reader,
-            &self.options,
-            &mut self.summary,
-            Vec::new(),
-        ) {
+        match read_record(&mut self.reader, &self.options, &mut self.summary, bytes) {
             Ok(Some(record)) => {
                 self.summary.lines += 1;
                 if record.too_long {
@@ -153,8 +158,6 @@ impl<R: BufRead> Iterator for RawReader<R> {
             }
         }
     }
-}
-impl<R: BufRead> RawReader<R> {
     /// Next physical record number, including blank records. After an I/O error
     /// this identifies the record whose read failed.
     pub fn next_line_no(&self) -> u64 {
