@@ -218,12 +218,30 @@ pub(crate) fn tally(map: &mut BTreeMap<String, u64>, key: &str) {
         return;
     }
     // Avoid retaining arbitrarily many or arbitrarily long attacker-controlled labels.
-    let key: String = key.chars().take(96).collect();
-    let key = if map.len() >= 128 && !map.contains_key(&key) {
-        "<other>".into()
+    let bounded = if key.len() > 96 {
+        key.char_indices()
+            .nth(96)
+            .map_or(key, |(end, _)| &key[..end])
     } else {
         key
     };
-    let count = map.entry(key).or_default();
+    if bounded.len() != key.len()
+        && let Some(count) = map.get_mut(bounded)
+    {
+        *count = count.saturating_add(1);
+        return;
+    }
+    // We already looked up the exact key and any shorter prefix. At capacity,
+    // increment the overflow bucket without allocating a discarded label.
+    let key = if map.len() >= 128 {
+        if let Some(count) = map.get_mut("<other>") {
+            *count = count.saturating_add(1);
+            return;
+        }
+        "<other>"
+    } else {
+        bounded
+    };
+    let count = map.entry(key.to_owned()).or_default();
     *count = count.saturating_add(1);
 }
