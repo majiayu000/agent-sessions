@@ -140,7 +140,7 @@ impl<R: BufRead> Iterator for HistoryReader<R> {
                 Err(LineErrorKind::InvalidUtf8)
             } else {
                 match serde_json::from_slice::<Value>(&raw.bytes) {
-                    Ok(v) => history_entry(self.agent, &v, self.options.strict_fields),
+                    Ok(v) => entry::history_entry_owned(self.agent, v, self.options.strict_fields),
                     Err(e)
                         if !raw.terminated
                             && e.is_eof()
