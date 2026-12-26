@@ -56,8 +56,11 @@ added = []
 
 def merge_enum(old, new, path):
     have = {get(v, "number"): get(v, "name") for v in children(new, "value")}
+    names = {get(v, "name"): get(v, "number") for v in children(new, "value")}
     for v in children(old, "value"):
         num, name = get(v, "number"), get(v, "name")
+        if name in names and names[name] != num:
+            sys.exit("enum name conflict %s.%s: %s -> %s" % (path, name.strip('"'), num, names[name]))
         if num not in have:
             new.append(("value", v))
             added.append("enum value %s.%s" % (path, name))
@@ -71,9 +74,12 @@ def oneof_names(msg):
 
 def merge_message(old, new, path):
     new_fields = {get(f, "number"): f for f in children(new, "field")}
+    new_numbers = {get(f, "name"): num for num, f in new_fields.items()}
     old_oneofs, new_oneofs = oneof_names(old), oneof_names(new)
     for f in children(old, "field"):
-        num = get(f, "number")
+        num, name = get(f, "number"), get(f, "name")
+        if name in new_numbers and new_numbers[name] != num:
+            sys.exit("field name conflict %s.%s: %s -> %s" % (path, name.strip('"'), num, new_numbers[name]))
         if num in new_fields:
             a = [(k, v) for k, v in f if k != "oneof_index"]
             b = [(k, v) for k, v in new_fields[num] if k != "oneof_index"]
