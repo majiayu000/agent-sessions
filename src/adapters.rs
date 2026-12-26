@@ -468,21 +468,7 @@ pub(crate) fn parse(
             }
             Ok(())
         }
-        Agent::OpenCode => opencode(agent, v, state, p),
-        Agent::ZCode => {
-            let mut native = v.clone();
-            if let Some(parts) = native.get_mut("parts").and_then(Value::as_array_mut) {
-                parts.retain(|part| {
-                    if part.get("type").and_then(Value::as_str) == Some("timeline") {
-                        p.ignored.push("zcode:model-timeline".into());
-                        false
-                    } else {
-                        true
-                    }
-                });
-            }
-            opencode(agent, &native, state, p)
-        }
+        Agent::OpenCode | Agent::ZCode => opencode(agent, v, state, p),
         Agent::Zed => zed(v, p),
         Agent::Antigravity => antigravity(v, p),
         Agent::WorkBuddy => workbuddy(v, state, p),
@@ -945,6 +931,16 @@ fn opencode(
     state: &mut State,
     p: &mut Parsed,
 ) -> Result<(), LineErrorKind> {
+    let timeline = |b: &Value| {
+        agent == Agent::ZCode && b.get("type").and_then(Value::as_str) == Some("timeline")
+    };
+    if agent == Agent::ZCode
+        && let Some(blocks) = v.get("parts").and_then(Value::as_array)
+    {
+        for _ in blocks.iter().filter(|b| timeline(b)) {
+            p.ignored.push("zcode:model-timeline".into());
+        }
+    }
     let info = v.get("info").ok_or(LineErrorKind::MissingField("info"))?;
     let role = required(info, "role")?;
     p.message_id = string(info, "id");
@@ -961,7 +957,7 @@ fn opencode(
         .and_then(Value::as_array)
         .ok_or(LineErrorKind::MissingField("parts"))?;
     let mut text = Vec::new();
-    for (i, b) in blocks.iter().enumerate() {
+    for (i, b) in blocks.iter().filter(|b| !timeline(b)).enumerate() {
         match b.get("type").and_then(Value::as_str) {
             Some(kind @ ("patch" | "subtask" | "compaction" | "snapshot")) => {
                 native_content(Role::parse(role), kind, b, 3 + i, p);
@@ -983,7 +979,7 @@ fn opencode(
     } else {
         p.unknown.push(format!("role:{role}"));
     }
-    opencode_tools::project_tools(blocks, p)?;
+    opencode_tools::project_tools(blocks.iter().filter(|b| !timeline(b)), p)?;
     if p.wants(EventKinds::USAGE)
         && let Some(u) = info.get("tokens")
     {

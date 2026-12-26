@@ -1,6 +1,8 @@
 use super::*;
 use crate::parser::{required, string};
 
+mod order;
+
 struct NativeMessage {
     value: Value,
     sources: Vec<ImportSource>,
@@ -141,17 +143,7 @@ pub(super) fn gemini(
                 }
             }
             if let Some(ids) = p.get("orderIds") {
-                let mut ordered = Vec::new();
-                for id in messages(ids)? {
-                    let id = id.as_str().ok_or_else(|| invalid("orderIds"))?;
-                    if let Some(index) = rows
-                        .iter()
-                        .position(|r| r.value.get("id").and_then(Value::as_str) == Some(id))
-                    {
-                        ordered.push(rows.remove(index));
-                    }
-                }
-                rows.extend(ordered);
+                order::reorder(&mut rows, messages(ids)?)?;
             }
             for key in p.as_object().unwrap().keys() {
                 if !matches!(

@@ -12,14 +12,17 @@ pub(crate) fn cursor_cli_prompt(v: &Value, p: &mut Parsed) -> Result<(), LineErr
     let mut prose_indices = Vec::new();
     for (slot, block) in blocks.iter().enumerate() {
         match block.get("type").and_then(Value::as_str) {
-            Some("tool-call") => call(
+            Some("tool-call") if p.wants(EventKinds::TOOL_CALL) => call(
                 string(block, "toolCallId"),
                 required(block, "toolName")?,
                 block.get("args").or_else(|| block.get("input")),
                 slot + 3,
                 p,
             ),
-            Some("tool-result") => prompt_tool_result(block, slot + 3, p)?,
+            Some("tool-result") if p.wants(EventKinds::TOOL_RESULT) => {
+                prompt_tool_result(block, slot + 3, p)?;
+            }
+            Some("tool-call" | "tool-result") => {}
             _ => {
                 prose_indices.push(slot);
                 prose.push(block.clone());

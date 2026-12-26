@@ -116,15 +116,30 @@ pub(super) fn import(
                 update.get("status").and_then(Value::as_str),
                 Some("completed" | "failed")
             ) {
+                // A tool may already be terminal in its initial tool_call
+                // notification. Project that result through the same path as
+                // later updates, without duplicating its ToolCall event.
+                let mut terminal = update.clone();
+                terminal["sessionUpdate"] = Value::String("tool_call_update".into());
                 if let Some(index) = outputs.get(&id) {
+                    // ACP partial updates omit unchanged fields. Null also
+                    // leaves previously reported output/content unchanged.
+                    for key in ["rawOutput", "content"] {
+                        if terminal.get(key).is_none_or(Value::is_null)
+                            && let Some(previous) =
+                                rows[*index].update.get(key).filter(|v| !v.is_null())
+                        {
+                            terminal[key] = previous.clone();
+                        }
+                    }
                     rows[*index].native = v.clone();
-                    rows[*index].update = update.clone();
+                    rows[*index].update = terminal;
                     rows[*index].sources.push(source);
                 } else {
                     outputs.insert(id, rows.len());
                     rows.push(Row {
                         native: v.clone(),
-                        update: update.clone(),
+                        update: terminal,
                         sources: vec![source],
                     });
                 }
