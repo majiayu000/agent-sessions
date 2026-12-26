@@ -9,9 +9,20 @@ import unittest
 MERGE = Path(__file__).resolve().parents[1] / "scripts" / "cursor-agent-descriptor" / "merge.py"
 
 
-def field(name, number, kind="TYPE_STRING"):
+def field(name, number, kind="TYPE_STRING", oneof_index=None):
+    oneof = "" if oneof_index is None else f"oneof_index: {oneof_index}\n"
     return (f'field {{\nname: "{name}"\nnumber: {number}\n'
-            f'label: LABEL_OPTIONAL\ntype: {kind}\n}}\n')
+            f'label: LABEL_OPTIONAL\ntype: {kind}\n{oneof}}}\n')
+
+
+def choices(entry_group, declarations=("left", "right")):
+    # Each group has a permanent member, including when entry is independent.
+    fields = [("entry", 1, entry_group), ("left_value", 2, "left"), ("right_value", 3, "right")]
+    body = "".join(field(name, number) for name, number, group in fields if group is None)
+    for index, choice in enumerate(declarations):
+        body += "".join(field(name, number, oneof_index=index)
+                        for name, number, group in fields if group == choice)
+    return body + "".join(f'oneof_decl {{\nname: "{choice}"\n}}\n' for choice in declarations)
 
 
 def descriptor(body):
@@ -51,6 +62,28 @@ class MergeDescriptorTests(unittest.TestCase):
         self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
         self.assertEqual(merged.stdout, unchanged.stdout)
         self.assertIn('name: "previous"', merged.stdout)
+
+    def test_moving_existing_field_into_or_out_of_oneof_aborts(self):
+        for before, after in ((None, "left"), ("left", None)):
+            with self.subTest(before=before, after=after):
+                merged = self.merge(choices(before), choices(after))
+                self.assertNotEqual(merged.returncode, 0)
+                self.assertIn("field conflict fixture.Record 1", merged.stderr)
+                self.assertEqual(merged.stdout, "")
+
+    def test_moving_existing_field_between_oneofs_at_same_index_aborts(self):
+        merged = self.merge(choices("left"), choices("right", ("right", "left")))
+        self.assertNotEqual(merged.returncode, 0)
+        self.assertIn("field conflict fixture.Record 1", merged.stderr)
+        self.assertEqual(merged.stdout, "")
+
+    def test_reordering_declarations_with_stable_membership_succeeds(self):
+        reordered = choices("left", ("right", "left"))
+        merged = self.merge(choices("left"), reordered)
+        unchanged = self.merge(reordered, reordered)
+        self.assertEqual(merged.returncode, 0, merged.stderr)
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertEqual(merged.stdout, unchanged.stdout)
 
     def test_reused_number_with_changed_type_still_aborts(self):
         merged = self.merge(field("entry", 1), field("entry", 1, "TYPE_BYTES"))
