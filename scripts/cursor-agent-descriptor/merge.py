@@ -77,7 +77,12 @@ def merge_message(old, new, path):
         if num in new_fields:
             a = [(k, v) for k, v in f if k != "oneof_index"]
             b = [(k, v) for k, v in new_fields[num] if k != "oneof_index"]
-            if a != b:
+            # Indices are local to a message; declaration reordering alone is safe.
+            old_index = get(f, "oneof_index")
+            new_index = get(new_fields[num], "oneof_index")
+            old_group = old_oneofs[int(old_index)] if old_index is not None else None
+            new_group = new_oneofs[int(new_index)] if new_index is not None else None
+            if a != b or old_group != new_group:
                 sys.exit("field conflict %s %s" % (path, num))
             continue
         f = list(f)
