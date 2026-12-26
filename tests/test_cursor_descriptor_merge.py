@@ -85,6 +85,29 @@ class MergeDescriptorTests(unittest.TestCase):
         self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
         self.assertEqual(merged.stdout, unchanged.stdout)
 
+    def test_renumbered_field_aborts_instead_of_restoring_duplicate_name(self):
+        merged = self.merge(field("entry", 4), field("entry", 8))
+        self.assertNotEqual(merged.returncode, 0)
+        self.assertIn("field name conflict fixture.Record.entry: 4 -> 8", merged.stderr)
+        self.assertEqual(merged.stdout, "")
+
+    def test_renumbered_enum_value_aborts_instead_of_restoring_duplicate_name(self):
+        def status(number):
+            return ('enum_type {\nname: "Status"\n'
+                    'value {\nname: "UNSPECIFIED"\nnumber: 0\n}\n'
+                    f'value {{\nname: "READY"\nnumber: {number}\n}}\n}}\n')
+
+        merged = self.merge(status(1), status(2))
+        self.assertNotEqual(merged.returncode, 0)
+        self.assertIn("enum name conflict fixture.Record.Status.READY: 1 -> 2", merged.stderr)
+        self.assertEqual(merged.stdout, "")
+
+    def test_independent_new_field_and_removed_field_still_coexist(self):
+        merged = self.merge(field("legacy", 4), field("current", 8))
+        self.assertEqual(merged.returncode, 0, merged.stderr)
+        self.assertIn('name: "current"', merged.stdout)
+        self.assertIn('name: "legacy"', merged.stdout)
+
     def test_reused_number_with_changed_type_still_aborts(self):
         merged = self.merge(field("entry", 1), field("entry", 1, "TYPE_BYTES"))
         self.assertNotEqual(merged.returncode, 0)
