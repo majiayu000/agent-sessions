@@ -354,3 +354,32 @@ fn progress_only_validates_selected_tool_content() {
         assert_eq!(reader.finish().status, ReadStatus::CompleteWithErrors);
     }
 }
+
+#[test]
+fn archival_text_keeps_join_semantics_without_transcript_ranges() {
+    for (content, expected, expected_ranges) in [
+        (json!("你好"), "你好", std::iter::once(0..6).collect()),
+        (
+            json!([{"type":"text","text":""},{"type":"text","text":"é"},{"type":"text","text":""},{"type":"text","text":"中"},{"type":"text","text":42},{"type":"image","text":"ignored"}]),
+            "\né\n\n中",
+            vec![0..0, 1..3, 4..4, 5..8],
+        ),
+        (
+            json!(["ignored",{"type":"text","text":"one\ntwo"}]),
+            "one\ntwo",
+            std::iter::once(0..7).collect(),
+        ),
+        (json!({"type":"text","text":"ignored"}), "", vec![]),
+    ] {
+        let row = json!({"type":"user","message":{"content":content}});
+        assert_eq!(project_conversation(&row).unwrap().text, expected);
+        let message = project_transcript(Agent::ClaudeCode, &row).message;
+        if expected.is_empty() {
+            assert!(message.is_none());
+        } else {
+            let message = message.unwrap();
+            assert_eq!(message.text, expected);
+            assert_eq!(message.text_segments, expected_ranges);
+        }
+    }
+}

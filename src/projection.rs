@@ -34,6 +34,7 @@ fn text(
     content: Option<&Value>,
     allowed: &[&str],
     strings: bool,
+    include_segments: bool,
 ) -> (String, Vec<std::ops::Range<usize>>) {
     let Some(content) = content else {
         return (String::new(), Vec::new());
@@ -54,14 +55,18 @@ fn text(
             .collect()
     };
     let mut offset = 0;
-    let segments = parts
-        .iter()
-        .map(|s| {
-            let range = offset..offset + s.len();
-            offset += s.len() + 1;
-            range
-        })
-        .collect();
+    let segments = if include_segments {
+        parts
+            .iter()
+            .map(|s| {
+                let range = offset..offset + s.len();
+                offset += s.len() + 1;
+                range
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     (parts.join("\n"), segments)
 }
 
@@ -83,7 +88,7 @@ pub fn project_conversation(v: &Value) -> Option<ConversationMessage> {
     };
     Some(ConversationMessage {
         role,
-        text: text(content, &["text", "input_text", "output_text"], true).0,
+        text: text(content, &["text", "input_text", "output_text"], true, false).0,
         created_at_epoch: tolerant_timestamp_epoch(v),
     })
 }
@@ -158,7 +163,7 @@ pub fn project_transcript(agent: Agent, v: &Value) -> TranscriptProjection {
                     } else {
                         Role::Assistant
                     },
-                    text(v.pointer("/message/content"), &["text"], true),
+                    text(v.pointer("/message/content"), &["text"], true, true),
                 ));
             }
         }
@@ -177,7 +182,7 @@ pub fn project_transcript(agent: Agent, v: &Value) -> TranscriptProjection {
                 meta.thread_source = crate::parser::string(p, "thread_source");
             }
             "user_message" if v.get("content").is_some_and(Value::is_string) => {
-                candidate = Some((Role::User, text(v.get("content"), &[], true)));
+                candidate = Some((Role::User, text(v.get("content"), &[], true, true)));
             }
             "response_item" => {
                 let p = v.get("payload").unwrap_or(&Value::Null);
@@ -194,7 +199,7 @@ pub fn project_transcript(agent: Agent, v: &Value) -> TranscriptProjection {
                 if let Some((role, allowed)) = selection {
                     // Plain strings need an explicit message; legacy items require text blocks.
                     let strings = ty == Some("message");
-                    candidate = Some((role, text(p.get("content"), allowed, strings)));
+                    candidate = Some((role, text(p.get("content"), allowed, strings, true)));
                 }
             }
             _ => {}
