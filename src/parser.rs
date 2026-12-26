@@ -128,7 +128,8 @@ pub(crate) fn text_projection(
     for (i, b) in blocks.iter().enumerate() {
         match required(b, "type")? {
             kind @ ("text" | "input_text" | "output_text") => {
-                parts.push(required(b, "text")?.to_owned());
+                // The final join owns the assembled message; keep native text borrowed.
+                parts.push(required(b, "text")?);
                 if role.is_some()
                     && b.as_object().is_some_and(|fields| {
                         fields
