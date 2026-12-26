@@ -89,8 +89,9 @@ def merge_message(old, new, path):
                 # oneof_decl entries must stay after existing ones to keep indices stable
                 new.append(("oneof_decl", [("name", name)]))
             f = [(k, str(new_oneofs.index(name)) if k == "oneof_index" else v) for k, v in f]
-        # insert after the last field to keep field blocks together
-        last = max(i for i, (k, _) in enumerate(new) if k == "field")
+        # A retained message may now contain only its name. In that case,
+        # restore the first legacy field after the name instead of a missing field.
+        last = max(i for i, (k, _) in enumerate(new) if k in ("name", "field"))
         new.insert(last + 1, ("field", f))
         added.append("field %s.%s" % (path, get(f, "name")))
     merge_children(old, new, path)

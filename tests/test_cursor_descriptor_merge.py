@@ -1,0 +1,63 @@
+"""Synthetic CLI regressions for the Cursor descriptor merge helper."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+MERGE = Path(__file__).resolve().parents[1] / "scripts" / "cursor-agent-descriptor" / "merge.py"
+
+
+def field(name, number, kind="TYPE_STRING"):
+    return (f'field {{\nname: "{name}"\nnumber: {number}\n'
+            f'label: LABEL_OPTIONAL\ntype: {kind}\n}}\n')
+
+
+def descriptor(body):
+    return ('file {\nname: "fixture.proto"\npackage: "fixture"\nmessage_type {\n'
+            f'name: "Record"\n{body}}}\nsyntax: "proto3"\n}}\n')
+
+
+class MergeDescriptorTests(unittest.TestCase):
+    def merge(self, old, new):
+        with tempfile.TemporaryDirectory() as tmp:
+            old_path, new_path = Path(tmp) / "old.txt", Path(tmp) / "new.txt"
+            old_path.write_text(descriptor(old), encoding="utf-8")
+            new_path.write_text(descriptor(new), encoding="utf-8")
+            return subprocess.run([sys.executable, "-I", str(MERGE), str(old_path), str(new_path)],
+                                  capture_output=True, text=True, check=False)
+
+    def test_restore_all_fields_to_retained_empty_message(self):
+        fields = field("legacy", 7) + field("count", 9, "TYPE_UINT32")
+        merged = self.merge(fields, "")
+        self.assertEqual(merged.returncode, 0, merged.stderr)
+        # Merging identical descriptors provides the canonical formatting.
+        unchanged = self.merge(fields, fields)
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertEqual(merged.stdout, unchanged.stdout)
+        self.assertIn('name: "legacy"', merged.stdout)
+        self.assertIn('name: "count"', merged.stdout)
+
+    def test_restore_last_field_to_empty_nested_message(self):
+        def nested(body):
+            return f'nested_type {{\nname: "Child"\n{body}}}\n'
+
+        old = field("current", 1) + nested(field("previous", 2))
+        new = field("current", 1) + nested("")
+        merged = self.merge(old, new)
+        self.assertEqual(merged.returncode, 0, merged.stderr)
+        unchanged = self.merge(old, old)
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertEqual(merged.stdout, unchanged.stdout)
+        self.assertIn('name: "previous"', merged.stdout)
+
+    def test_reused_number_with_changed_type_still_aborts(self):
+        merged = self.merge(field("entry", 1), field("entry", 1, "TYPE_BYTES"))
+        self.assertNotEqual(merged.returncode, 0)
+        self.assertIn("field conflict fixture.Record 1", merged.stderr)
+        self.assertEqual(merged.stdout, "")
+
+
+if __name__ == "__main__":
+    unittest.main()
