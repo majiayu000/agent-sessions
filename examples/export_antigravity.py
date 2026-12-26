@@ -5,7 +5,9 @@ Usage: python3 examples/export_antigravity.py CONVERSATION_ID OUTPUT.trajectory.
 No model request or authentication change is performed. The exporter does not
 write native transcript files. The app may initialize its storage and load a
 persisted trajectory into memory. Existing outputs are not
-replaced. Exported files are private (0600); request headers are excluded.
+replaced. The output is published only after the complete file has been closed.
+The output directory must support hard links. Exported files are private (0600);
+request headers are excluded.
 """
 import json
 import os
@@ -14,6 +16,7 @@ import re
 import ssl
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 
@@ -84,8 +87,17 @@ def main():
     result = export(sys.argv[1])
     output = Path(sys.argv[2])
     data = json.dumps(result, ensure_ascii=False).encode()
-    with os.fdopen(os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
-        file.write(data)
+    # Avoid staging a potentially large export when the path is already taken.
+    # link() below still enforces no replacement if another writer wins the race.
+    if os.path.lexists(output):
+        raise FileExistsError(output)
+    fd, staging = tempfile.mkstemp(prefix=".antigravity-export-", dir=output.parent)
+    try:
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+        os.link(staging, output)
+    finally:
+        os.unlink(staging)
     print(json.dumps({"steps": result["numTotalSteps"], "exported": True}))
 
 
