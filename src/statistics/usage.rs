@@ -126,9 +126,18 @@ pub(super) fn decode(
         record_type: Some("event_msg".into()),
         ..Default::default()
     };
+    // Only the cumulative baseline is speculative. Keep the potentially large
+    // session identity and model in place until counter validation succeeds.
+    let mut baseline = State {
+        previous: state.previous,
+        broken_usage: state.broken_usage,
+        ..State::default()
+    };
     let mut usage =
-        crate::codex::usage::from_counts(total, last, adjustments, state, opts.accounting)
+        crate::codex::usage::from_counts(total, last, adjustments, &mut baseline, opts.accounting)
             .map_err(DecodeError::Fields)?;
+    state.previous = baseline.previous;
+    state.broken_usage = baseline.broken_usage;
     crate::codex::usage::apply_model(usage.as_mut(), state, observed.map(Cow::into_owned));
     if let Some(usage) = usage {
         parsed.emit(2, Event::Usage(usage));

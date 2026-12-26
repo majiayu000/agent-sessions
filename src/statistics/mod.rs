@@ -39,11 +39,9 @@ pub(crate) fn decode(
             // Only accept a fully validated fast result. Unsupported envelopes
             // and field errors use the canonical decoder, including its error
             // precedence and cumulative-baseline recovery contract.
-            let mut candidate = state.clone();
             if let Ok(at) = header.timestamp()
-                && let Ok(Some(parsed)) = usage::decode(&header, &mut candidate, opts, at)
+                && let Ok(Some(parsed)) = usage::decode(&header, state, opts, at)
             {
-                *state = candidate;
                 return Ok(parsed);
             }
         }
