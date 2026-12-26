@@ -1,9 +1,12 @@
 //! OpenCode native tool state projection (shared by ZCode).
 use super::*;
 
-pub(super) fn project_tools(blocks: &[Value], p: &mut Parsed) -> Result<(), LineErrorKind> {
+pub(super) fn project_tools<'a>(
+    blocks: impl Iterator<Item = &'a Value>,
+    p: &mut Parsed,
+) -> Result<(), LineErrorKind> {
     let want_tools = p.wants(EventKinds::TOOL_CALL) || p.wants(EventKinds::TOOL_RESULT);
-    for (i, b) in blocks.iter().enumerate() {
+    for (i, b) in blocks.enumerate() {
         if !want_tools || b.get("type").and_then(Value::as_str) != Some("tool") {
             continue;
         }
