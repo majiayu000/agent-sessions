@@ -38,6 +38,7 @@ pub struct HistoryReader<R> {
     raw: RawReader<R>,
     agent: Agent,
     options: HistoryOptions,
+    scratch: Vec<u8>,
     errors: u64,
     checkpoint: u64,
     incomplete: bool,
@@ -83,10 +84,18 @@ impl<R: BufRead> HistoryReader<R> {
             raw,
             agent,
             options: options.clone(),
+            scratch: Vec::new(),
             errors: 0,
             checkpoint: options.read.start_offset,
             incomplete: false,
             ended: false,
+        }
+    }
+    fn recycle(&mut self, bytes: Vec<u8>) {
+        // Avoid keeping an unusually large physical row alive for the rest of
+        // the history scan. Typical short lines can reuse their allocation.
+        if bytes.capacity() <= 64 * 1024 {
+            self.scratch = bytes;
         }
     }
     /// Next physical line, or the failed line after a stream I/O error.
@@ -120,7 +129,10 @@ impl<R: BufRead> Iterator for HistoryReader<R> {
             return None;
         }
         loop {
-            let raw = match self.raw.next()? {
+            let raw = match self
+                .raw
+                .next_with_buffer(std::mem::take(&mut self.scratch))?
+            {
                 Ok(r) => r,
                 Err(e) => {
                     if matches!(e, StreamError::Line { .. }) {
@@ -131,6 +143,7 @@ impl<R: BufRead> Iterator for HistoryReader<R> {
             };
             let utf8 = std::str::from_utf8(&raw.bytes);
             if utf8.is_ok_and(|s| s.trim().is_empty()) {
+                self.recycle(raw.bytes);
                 if self.errors == 0 {
                     self.checkpoint = raw.byte_end;
                 }
@@ -153,6 +166,7 @@ impl<R: BufRead> Iterator for HistoryReader<R> {
                     Err(_) => Err(LineErrorKind::InvalidJson),
                 }
             };
+            self.recycle(raw.bytes);
             return Some(match entry {
                 Ok(entry) => {
                     if self.errors == 0 {
