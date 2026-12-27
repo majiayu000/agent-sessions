@@ -63,7 +63,16 @@ def export(conversation_id):
                 })
                 trajectory = result["trajectory"]
                 steps = trajectory["steps"]
-                if int(result["numTotalSteps"]) != len(steps):
+                if not isinstance(steps, list):
+                    raise ValueError("native trajectory steps must be an array")
+                total = result["numTotalSteps"]
+                # Accept JSON integers and decimal strings, as the importer does.
+                # int() alone also truncates floats and treats booleans as counts.
+                if isinstance(total, str) and re.fullmatch(r"\+?[0-9]+", total):
+                    total = int(total)
+                if type(total) is not int or total < 0:
+                    raise ValueError("invalid native trajectory step count")
+                if total != len(steps):
                     raise ValueError("native service returned a truncated trajectory")
                 # Retain only fields consumed by the importer. Service metadata
                 # contains internal headers and is not a transcript event.
