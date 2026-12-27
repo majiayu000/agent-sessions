@@ -10,7 +10,7 @@ scripts only parse local text and write to stdout.
    `google.protobuf` well-known types.
 2. `merge.py` keeps definitions that upstream removed (messages, fields, enum
    values) so older stores still decode, and aborts if a number is reused with a
-   different definition.
+   different definition or a field or enum value keeps its name but changes number.
 
 ```sh
 INC=/opt/homebrew/include          # directory holding google/protobuf/descriptor.proto
