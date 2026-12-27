@@ -130,11 +130,17 @@ def merge_message(old, new, path):
 
 
 def merge_children(old, new, path):
+    # A message and an enum cannot share a type name in one scope.
+    # Restoring an old type with the other kind would make the union unloadable.
+    new_kinds = {get(v, "name"): k for k, v in new
+                 if k in ("nested_type", "message_type", "enum_type")}
     for key, fn in (("nested_type", merge_message), ("message_type", merge_message), ("enum_type", merge_enum)):
         new_by = {get(v, "name"): v for v in children(new, key)}
         for v in children(old, key):
             name = get(v, "name")
             child = "%s.%s" % (path, name.strip('"'))
+            if name in new_kinds and new_kinds[name] != key:
+                sys.exit("type kind conflict %s: %s -> %s" % (child, key, new_kinds[name]))
             if name in new_by:
                 fn(v, new_by[name], child)
             else:

@@ -34,10 +34,13 @@ def descriptor(body):
 
 class MergeDescriptorTests(unittest.TestCase):
     def merge(self, old, new):
+        return self.merge_files(descriptor(old), descriptor(new))
+
+    def merge_files(self, old, new):
         with tempfile.TemporaryDirectory() as tmp:
             old_path, new_path = Path(tmp) / "old.txt", Path(tmp) / "new.txt"
-            old_path.write_text(descriptor(old), encoding="utf-8")
-            new_path.write_text(descriptor(new), encoding="utf-8")
+            old_path.write_text(old, encoding="utf-8")
+            new_path.write_text(new, encoding="utf-8")
             return subprocess.run([sys.executable, "-I", str(MERGE), str(old_path), str(new_path)],
                                   capture_output=True, text=True, check=False)
 
@@ -122,6 +125,35 @@ class MergeDescriptorTests(unittest.TestCase):
         self.assertNotEqual(merged.returncode, 0)
         self.assertIn("enum name conflict fixture.Record.Status.READY: 1 -> 2", merged.stderr)
         self.assertEqual(merged.stdout, "")
+
+    def test_type_kind_changes_abort_before_publishing(self):
+        enum = ('enum_type {\nname: "Payload"\nvalue {\nname: "UNSPECIFIED"\n'
+                'number: 0\n}\n}\n')
+        for nested in (False, True):
+            key = "nested_type" if nested else "message_type"
+            message = f'{key} {{\nname: "Payload"\n}}\n'
+            wrap = (descriptor if nested else
+                    lambda body: 'file {\nname: "fixture.proto"\npackage: "fixture"\n'
+                    + body + 'syntax: "proto3"\n}\n')
+            path = "fixture.Record.Payload" if nested else "fixture.Payload"
+            for before, after, before_kind, after_kind in (
+                    (message, enum, key, "enum_type"), (enum, message, "enum_type", key)):
+                with self.subTest(path=path, before=before_kind, after=after_kind):
+                    merged = self.merge_files(wrap(before), wrap(after))
+                    self.assertNotEqual(merged.returncode, 0)
+                    self.assertEqual(merged.stdout, "")
+                    self.assertIn(f"type kind conflict {path}: {before_kind} -> {after_kind}",
+                                  merged.stderr)
+
+    def test_same_short_name_in_different_scopes_is_not_a_conflict(self):
+        nested = 'nested_type {\nname: "Payload"\n}\n'
+        outer_enum = ('enum_type {\nname: "Payload"\nvalue {\nname: "UNSPECIFIED"\n'
+                      'number: 0\n}\n}\n')
+        new = descriptor("").replace('syntax: "proto3"', outer_enum + 'syntax: "proto3"')
+        merged = self.merge_files(descriptor(nested), new)
+        self.assertEqual(merged.returncode, 0, merged.stderr)
+        self.assertIn('    nested_type {\n      name: "Payload"', merged.stdout)
+        self.assertIn('  enum_type {\n    name: "Payload"', merged.stdout)
 
     def test_independent_new_field_and_removed_field_still_coexist(self):
         merged = self.merge(field("legacy", 4), field("current", 8))
