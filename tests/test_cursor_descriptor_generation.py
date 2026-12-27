@@ -17,16 +17,26 @@ def fixture_class(symbol, name, fields="", ref="", package=True):
     return f'class {symbol} extends Base{{{prefix}static $(){{return["{name}{fields}"{ref}]}}}}'
 
 
-def generate(reference, extra=""):
+def previous_descriptor(package="google.protobuf", tag="old", omit=None):
+    messages = "".join(f'  message_type {{\n    name: "{name}"\n'
+                       f'    field {{\n      name: "{tag}"\n      number: 1\n'
+                       '      label: LABEL_OPTIONAL\n      type: TYPE_STRING\n    }\n  }\n'
+                       for name in ("Value", "Struct", "ListValue") if name != omit)
+    enum = (f'  enum_type {{\n    name: "NullValue"\n    value {{\n'
+            f'      name: "{tag.upper()}"\n      number: 0\n    }}\n  }}\n'
+            if omit != "NullValue" else "")
+    filename = package.replace(".", "_") + ".proto"
+    return (f'file {{\n  name: "{filename}"\n  package: "{package}"\n'
+            + messages + enum + '  syntax: "proto3"\n}\n')
+
+
+def generate(reference, extra="", old=None):
     root = fixture_class("Root", ROOTS[0], "|1 entry #0", "," + reference)
     others = "".join(fixture_class(f"R{i}", name) for i, name in enumerate(ROOTS[1:]))
     bundle = '{"fixture.js"(t,e,r){' + root + others + extra + '}}'
     # The generator copies these declarations from the preceding descriptor.
-    old = ('file {\n  name: "google_protobuf.proto"\n  package: "google.protobuf"\n'
-           + "".join(f'  message_type {{\n    name: "{name}"\n    reserved_name: "old"\n  }}\n'
-                     for name in ("Value", "Struct", "ListValue"))
-           + '  enum_type {\n    name: "NullValue"\n    value {\n'
-             '      name: "NULL_VALUE"\n      number: 0\n    }\n  }\n}\n')
+    if old is None:
+        old = previous_descriptor()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         (directory / "fixture.js").write_text(bundle, encoding="utf-8")
@@ -36,6 +46,27 @@ def generate(reference, extra=""):
 
 
 class GenerationTests(unittest.TestCase):
+    def test_well_known_types_come_from_their_own_package(self):
+        extra = fixture_class("Entry", "Detail")
+        expected = generate("Entry", extra)
+        self.assertEqual(expected.returncode, 0, expected.stderr)
+        foreign = previous_descriptor("aiserver.v1", "foreign")
+        for old in (foreign + previous_descriptor(), previous_descriptor() + foreign):
+            with self.subTest(foreign_first=old.startswith(foreign)):
+                run = generate("Entry", extra, old=old)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(run.stdout, expected.stdout)
+
+    def test_foreign_symbols_cannot_replace_missing_well_known_types(self):
+        foreign = previous_descriptor("aiserver.v1", "foreign")
+        for missing in ("Value", "Struct", "ListValue", "NullValue"):
+            with self.subTest(missing=missing):
+                old = foreign + previous_descriptor(omit=missing)
+                run = generate("Entry", fixture_class("Entry", "Detail"), old=old)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("missing google.protobuf." + missing, run.stderr)
+                self.assertEqual(run.stdout, "")
+
     def test_unresolved_reachable_reference_fails_without_descriptor(self):
         for extra in ("", fixture_class("Missing", "Entry", package=False)):
             with self.subTest(extra=extra):

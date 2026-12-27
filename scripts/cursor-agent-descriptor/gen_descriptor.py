@@ -105,10 +105,22 @@ SCALAR = {1: "DOUBLE", 2: "FLOAT", 3: "INT64", 4: "UINT64", 5: "INT32", 6: "FIXE
           8: "BOOL", 9: "STRING", 12: "BYTES", 13: "UINT32", 15: "SFIXED32", 16: "SFIXED64", 17: "SINT32", 18: "SINT64"}
 
 # Old descriptor: google.protobuf well-known types are copied verbatim (not compact specs).
-old = open(old_text).read()
-def old_message_block(name):
-    m = re.search(r'\n  message_type \{\n    name: "' + re.escape(name) + r'"\n.*?\n  \}\n', old, re.S)
-    return m.group(0) if m else None
+with open(old_text, encoding="utf-8") as source:
+    previous = source.read()
+# protoc --decode prints file blocks at column zero and top-level declarations
+# two spaces in. A short name such as Value is only unique within its package.
+google_files = [block for block in re.findall(r'^file \{\n.*?^\}$', previous, re.M | re.S)
+                if re.search(r'^  package: "google\.protobuf"$', block, re.M)]
+
+
+def old_wkt_block(kind, name):
+    pattern = r'^  %s \{\n    name: "%s"\n.*?^  \}$' % (kind, re.escape(name))
+    for block in google_files:
+        match = re.search(pattern, block, re.M | re.S)
+        if match:
+            return match.group(0)
+    sys.exit("missing google.protobuf.%s in previous descriptor" % name)
+
 
 msgs = collections.OrderedDict()  # full name -> (path, local)
 enum_defs = collections.OrderedDict()
@@ -290,9 +302,8 @@ for pkg, names in files.items():
         out.append('  dependency: "%s"' % d)
     if pkg == "google.protobuf":
         for w in ["Value", "Struct", "ListValue"]:
-            out.append(old_message_block(w).strip("\n"))
-        m = re.search(r'\n  enum_type \{\n    name: "NullValue"\n.*?\n  \}\n', old, re.S)
-        out.append(m.group(0).strip("\n"))
+            out.append(old_wkt_block("message_type", w))
+        out.append(old_wkt_block("enum_type", "NullValue"))
     for fn in names:
         out.append("  message_type {")
         out += build(fn, 4)
