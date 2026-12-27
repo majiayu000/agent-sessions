@@ -7,11 +7,11 @@ usage: python3 -I merge.py old.txt new.txt > merged.txt
 import sys
 
 
-def parse(text):
+def parse(text, label):
     lines = text.split("\n")
     pos = 0
 
-    def block():
+    def block(opener=None):
         nonlocal pos
         items = []
         while pos < len(lines):
@@ -20,12 +20,16 @@ def parse(text):
             if not line:
                 continue
             if line == "}":
+                if opener is None:
+                    sys.exit(f"{label} descriptor: unexpected closing brace at line {pos}")
                 return items
             if line.endswith("{"):
-                items.append((line[:-1].strip(), block()))
+                items.append((line[:-1].strip(), block(pos)))
             else:
                 k, v = line.split(":", 1)
                 items.append((k.strip(), v.strip()))
+        if opener is not None:
+            sys.exit(f"{label} descriptor: unclosed block opened at line {opener}")
         return items
 
     return block()
@@ -150,8 +154,8 @@ def merge_children(old, new, path):
                 added.append("%s %s" % (key, child))
 
 
-old = parse(open(sys.argv[1]).read())
-new = parse(open(sys.argv[2]).read())
+old = parse(open(sys.argv[1]).read(), "old")
+new = parse(open(sys.argv[2]).read(), "new")
 new_files = {get(f, "name"): f for f in children(new, "file")}
 for f in children(old, "file"):
     merge_children(f, new_files[get(f, "name")], get(f, "package").strip('"'))
