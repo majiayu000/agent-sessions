@@ -72,10 +72,29 @@ def oneof_names(msg):
     return [get(o, "name") for o in children(msg, "oneof_decl")]
 
 
+def order_synthetic_oneofs_last(msg):
+    # A restored real oneof can be appended after a current proto3 optional
+    # field's synthetic group. Move declarations and their indices together.
+    groups = children(msg, "oneof_decl")
+    synthetic = {int(get(f, "oneof_index")) for f in children(msg, "field")
+                 if get(f, "proto3_optional") == "true"}
+    order = sorted(range(len(groups)), key=lambda i: i in synthetic)
+    if order == list(range(len(groups))):
+        return
+    index = {before: str(after) for after, before in enumerate(order)}
+    declarations = iter(groups[i] for i in order)
+    for i, (key, value) in enumerate(msg):
+        if key == "oneof_decl":
+            msg[i] = (key, next(declarations))
+        elif key == "field":
+            msg[i] = (key, [(k, index[int(v)] if k == "oneof_index" else v) for k, v in value])
+
+
 def merge_message(old, new, path):
     new_fields = {get(f, "number"): f for f in children(new, "field")}
     new_numbers = {get(f, "name"): num for num, f in new_fields.items()}
     old_oneofs, new_oneofs = oneof_names(old), oneof_names(new)
+    original_oneof_count = len(new_oneofs)
     for f in children(old, "field"):
         num, name = get(f, "number"), get(f, "name")
         if name in new_numbers and new_numbers[name] != num:
@@ -97,7 +116,7 @@ def merge_message(old, new, path):
             name = old_oneofs[int(oi)]
             if name not in new_oneofs:
                 new_oneofs.append(name)
-                # oneof_decl entries must stay after existing ones to keep indices stable
+                # Keep indices stable during merging; reorder synthetic groups at the end.
                 new.append(("oneof_decl", [("name", name)]))
             f = [(k, str(new_oneofs.index(name)) if k == "oneof_index" else v) for k, v in f]
         # A retained message may now contain only its name. In that case,
@@ -105,6 +124,8 @@ def merge_message(old, new, path):
         last = max(i for i, (k, _) in enumerate(new) if k in ("name", "field"))
         new.insert(last + 1, ("field", f))
         added.append("field %s.%s" % (path, get(f, "name")))
+    if len(new_oneofs) > original_oneof_count:
+        order_synthetic_oneofs_last(new)
     merge_children(old, new, path)
 
 

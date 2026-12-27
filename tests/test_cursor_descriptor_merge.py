@@ -1,5 +1,6 @@
 """Synthetic CLI regressions for the Cursor descriptor merge helper."""
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -9,10 +10,11 @@ import unittest
 MERGE = Path(__file__).resolve().parents[1] / "scripts" / "cursor-agent-descriptor" / "merge.py"
 
 
-def field(name, number, kind="TYPE_STRING", oneof_index=None):
+def field(name, number, kind="TYPE_STRING", oneof_index=None, optional=False):
     oneof = "" if oneof_index is None else f"oneof_index: {oneof_index}\n"
+    presence = "proto3_optional: true\n" if optional else ""
     return (f'field {{\nname: "{name}"\nnumber: {number}\n'
-            f'label: LABEL_OPTIONAL\ntype: {kind}\n{oneof}}}\n')
+            f'label: LABEL_OPTIONAL\ntype: {kind}\n{oneof}{presence}}}\n')
 
 
 def choices(entry_group, declarations=("left", "right")):
@@ -84,6 +86,25 @@ class MergeDescriptorTests(unittest.TestCase):
         self.assertEqual(merged.returncode, 0, merged.stderr)
         self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
         self.assertEqual(merged.stdout, unchanged.stdout)
+
+    def test_restored_real_oneof_precedes_optional_groups_and_preserves_members(self):
+        def declarations(*names):
+            return "".join(f'oneof_decl {{\nname: "{name}"\n}}\n' for name in names)
+
+        old = (field("left", 4, oneof_index=0) + field("right", 5, oneof_index=0)
+               + field("previous", 6, oneof_index=1, optional=True)
+               + declarations("removed", "_previous"))
+        new = (field("present", 1, oneof_index=0) + field("flag", 2, oneof_index=1, optional=True)
+               + field("count", 3, oneof_index=2, optional=True)
+               + declarations("kept", "_flag", "_count"))
+        merged = self.merge(old, new)
+        self.assertEqual(merged.returncode, 0, merged.stderr)
+        groups = re.findall(r'    oneof_decl \{\n      name: "([^"]+)"\n    \}', merged.stdout)
+        self.assertEqual(groups, ["kept", "removed", "_flag", "_count", "_previous"])
+        fields = re.findall(r'    field \{\n      name: "([^"]+)"\n[^}]*?oneof_index: (\d+)', merged.stdout)
+        self.assertEqual([(name, groups[int(i)]) for name, i in fields],
+                         [("present", "kept"), ("flag", "_flag"), ("count", "_count"),
+                          ("left", "removed"), ("right", "removed"), ("previous", "_previous")])
 
     def test_renumbered_field_aborts_instead_of_restoring_duplicate_name(self):
         merged = self.merge(field("entry", 4), field("entry", 8))
