@@ -44,6 +44,35 @@ class MergeDescriptorTests(unittest.TestCase):
             return subprocess.run([sys.executable, "-I", str(MERGE), str(old_path), str(new_path)],
                                   capture_output=True, text=True, check=False)
 
+    def test_unbalanced_input_never_publishes_a_partial_descriptor(self):
+        valid = descriptor(field("current", 1))
+        # Extra top-level close between two complete files used to hide the tail.
+        trailing = valid.replace("fixture", "another")
+        # Truncation after a whole scalar line used to look like closed blocks.
+        malformed = [
+            (valid + "}\n" + trailing, "unexpected closing brace",
+             len(valid.splitlines()) + 1),
+            (valid[:valid.rindex("}")], "unclosed block", 1),
+            (valid[:valid.index('}\n')], "unclosed block", 6),
+        ]
+        for broken, diagnostic, line in malformed:
+            for source in ("old", "new"):
+                with self.subTest(source=source, diagnostic=diagnostic, line=line):
+                    run = self.merge_files(broken if source == "old" else valid,
+                                           broken if source == "new" else valid)
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertEqual(run.stdout, "")
+                    self.assertIn(source + " descriptor: " + diagnostic, run.stderr)
+                    self.assertIn(f"line {line}", run.stderr)
+
+    def test_consecutive_complete_file_blocks_keep_the_second_file(self):
+        first = descriptor(field("current", 1))
+        second = descriptor(field("tail", 2)).replace("fixture", "another")
+        run = self.merge_files(first + second, first + second)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn('name: "another.proto"', run.stdout)
+        self.assertIn('name: "tail"', run.stdout)
+
     def test_restore_all_fields_to_retained_empty_message(self):
         fields = field("legacy", 7) + field("count", 9, "TYPE_UINT32")
         merged = self.merge(fields, "")
