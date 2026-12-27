@@ -21,13 +21,13 @@ RESULT = {"trajectory": {"cascadeId": "fixture", "steps": [{"text": "合成"}]},
 
 
 class ExportCompletenessTests(unittest.TestCase):
-    def export_reply(self, output, steps, total):
+    def export_reply(self, output, steps, total, **identity):
         # Exercise discovery, RPC decoding and publication without contacting a
         # process or server. The first two RPCs are the probe and load calls.
         process = ("10 /Applications/Antigravity.app/Contents/Resources/bin/"
                    "language_server --csrf_token=fixture")
         listener = exporter.subprocess.CompletedProcess([], 0, stdout="127.0.0.1:1234 (LISTEN)")
-        reply = {"trajectory": {"cascadeId": "fixture", "steps": steps}, "numTotalSteps": total}
+        reply = {"trajectory": {"steps": steps, **identity}, "numTotalSteps": total}
         responses = [io.BytesIO(b"{}"), io.BytesIO(b"{}"), io.BytesIO(json.dumps(reply).encode())]
         with patch.object(exporter.subprocess, "check_output", return_value=process), \
              patch.object(exporter.subprocess, "run", return_value=listener), \
@@ -36,6 +36,23 @@ class ExportCompletenessTests(unittest.TestCase):
              patch.object(sys, "stdout", new_callable=io.StringIO) as stdout:
             exporter.main()
             return json.loads(stdout.getvalue())
+
+    def test_conflicting_or_malformed_conversation_id_never_publishes(self):
+        for cascade_id in ("other-conversation", "", None, 1):
+            with self.subTest(cascade_id=cascade_id), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "out.json"
+                with self.assertRaises(ValueError):
+                    self.export_reply(output, [{}], 1, cascadeId=cascade_id)
+                self.assertEqual(list(output.parent.iterdir()), [])
+
+    def test_matching_or_omitted_conversation_id_exports_requested_id(self):
+        for identity in ({"cascadeId": "fixture"}, {}):
+            with self.subTest(identity=identity), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "out.json"
+                self.assertEqual(self.export_reply(output, [{}], 1, **identity),
+                                 {"steps": 1, "exported": True})
+                self.assertEqual(json.loads(output.read_bytes())["trajectory"]["cascadeId"],
+                                 "fixture")
 
     def test_invalid_step_counts_never_publish(self):
         for total, size in ((True, 1), (False, 0), (1.9, 1), (-0.5, 0),
