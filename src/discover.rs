@@ -288,7 +288,19 @@ fn grokbot_transcript_name(path: &Path) -> bool {
     };
     let mut bits = 0_u32;
     let mut count = 0_u32;
-    let mut bytes = Vec::new();
+    // Normal filesystem component limits keep the decoded key small. Keep
+    // discovery allocation-free here, with an exact-sized fallback for longer
+    // lexical paths so no arbitrary key-length limit changes the result.
+    let decoded_len = stem.len() / 8 * 5 + stem.len() % 8 * 5 / 8;
+    let mut scratch = [0_u8; 160];
+    let mut overflow;
+    let bytes = if decoded_len <= scratch.len() {
+        &mut scratch[..decoded_len]
+    } else {
+        overflow = vec![0; decoded_len];
+        &mut overflow[..]
+    };
+    let mut filled = 0;
     for byte in stem.bytes() {
         let n = match byte.to_ascii_uppercase() {
             b'A'..=b'Z' => byte.to_ascii_uppercase() - b'A',
@@ -299,9 +311,30 @@ fn grokbot_transcript_name(path: &Path) -> bool {
         count += 5;
         if count >= 8 {
             count -= 8;
-            bytes.push((bits >> count) as u8);
+            bytes[filled] = (bits >> count) as u8;
+            filled += 1;
             bits &= (1 << count) - 1;
         }
     }
-    String::from_utf8(bytes).is_ok_and(|v| v.contains(".transcript.replicas."))
+    std::str::from_utf8(&bytes[..filled]).is_ok_and(|v| v.contains(".transcript.replicas."))
+}
+
+#[cfg(test)]
+mod grokbot_filename_tests {
+    use super::*;
+
+    #[test]
+    fn oversized_lexical_stem_preserves_decoding_and_validation() {
+        // 264 'A's decode to 165 NUL bytes on a byte boundary, followed
+        // by RFC4648 base32(".transcript.replicas.").
+        let stem = format!("{}FZ2HEYLOONRXE2LQOQXHEZLQNRUWGYLTFY", "A".repeat(264));
+        assert!(grokbot_transcript_name(Path::new(&format!("{stem}.blob"))));
+        assert!(!grokbot_transcript_name(Path::new(&format!(
+            "{stem}0.blob"
+        ))));
+        assert!(!grokbot_transcript_name(Path::new(&format!(
+            "{}.blob",
+            "A".repeat(300)
+        ))));
+    }
 }
