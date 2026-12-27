@@ -62,6 +62,10 @@ def export(conversation_id):
                     "trajectoryVerbosity": "CLIENT_TRAJECTORY_VERBOSITY_FULL",
                 })
                 trajectory = result["trajectory"]
+                # Keep the existing fallback when cascadeId is absent. An explicit ID must
+                # identify the conversation requested by both RPCs.
+                if trajectory.get("cascadeId", conversation_id) != conversation_id:
+                    raise ValueError("native service returned a different conversation")
                 steps = trajectory["steps"]
                 if not isinstance(steps, list):
                     raise ValueError("native trajectory steps must be an array")
@@ -85,7 +89,7 @@ def export(conversation_id):
                     step["metadata"].get("modelUsage", {}).pop("responseHeader", None)
                     step.get("userInput", {}).pop("userConfig", None)
                     step.get("userInput", {}).pop("activeUserState", None)
-                return {"trajectory": {"cascadeId": trajectory.get("cascadeId", conversation_id),
+                return {"trajectory": {"cascadeId": conversation_id,
                                        "steps": steps}, "numTotalSteps": len(steps)}
     raise RuntimeError("no reachable Antigravity language service; start the native app")
 
