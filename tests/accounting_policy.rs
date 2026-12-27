@@ -462,3 +462,40 @@ fn statistical_field_errors_preserve_model_and_baseline_recovery() {
             .contains(&UsageAdjustment::UncertainCumulativeBaseline)
     );
 }
+
+#[test]
+fn statistics_normalizes_all_supported_counters_with_ordered_evidence() {
+    let row = json!({"message":{"usage":{
+        "input_tokens":-1,"output_tokens":-2,
+        "cache_creation_input_tokens":-3,"cache_read_input_tokens":-4,
+        "cache_creation":{"ephemeral_1h_input_tokens":7,"unused":{"foo":[1,2]}},
+        "unknown":{"data":"ignored"}, "reasoning_output_tokens":8,"total_tokens":9
+    }}})
+    .to_string();
+    let rows = usage(Agent::ClaudeCode, row, AccountingPolicy::UsageStatistics);
+    let counts = rows[0].counts;
+    assert_eq!(counts.input, Some(0));
+    assert_eq!(counts.output, Some(0));
+    assert_eq!(counts.cache_write, Some(0));
+    assert_eq!(counts.cache_read, Some(0));
+    assert_eq!(counts.cache_write_1h, Some(0));
+    assert_eq!(counts.reasoning, Some(8));
+    assert_eq!(counts.reported_total, Some(9));
+    let expected: Vec<_> = [
+        ("input_tokens", -1),
+        ("output_tokens", -2),
+        ("cache_creation_input_tokens", -3),
+        ("cache_read_input_tokens", -4),
+    ]
+    .into_iter()
+    .map(|(field, original)| UsageAdjustment::NegativeClamped {
+        field: field.into(),
+        original,
+    })
+    .chain([UsageAdjustment::CacheTtlCapped {
+        original: 7,
+        total: 0,
+    }])
+    .collect();
+    assert_eq!(rows[0].adjustments, expected);
+}
