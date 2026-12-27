@@ -20,6 +20,51 @@ SPEC.loader.exec_module(exporter)
 RESULT = {"trajectory": {"cascadeId": "fixture", "steps": [{"text": "合成"}]}, "numTotalSteps": 1}
 
 
+class ExportCompletenessTests(unittest.TestCase):
+    def export_reply(self, output, steps, total):
+        # Exercise discovery, RPC decoding and publication without contacting a
+        # process or server. The first two RPCs are the probe and load calls.
+        process = ("10 /Applications/Antigravity.app/Contents/Resources/bin/"
+                   "language_server --csrf_token=fixture")
+        listener = exporter.subprocess.CompletedProcess([], 0, stdout="127.0.0.1:1234 (LISTEN)")
+        reply = {"trajectory": {"cascadeId": "fixture", "steps": steps}, "numTotalSteps": total}
+        responses = [io.BytesIO(b"{}"), io.BytesIO(b"{}"), io.BytesIO(json.dumps(reply).encode())]
+        with patch.object(exporter.subprocess, "check_output", return_value=process), \
+             patch.object(exporter.subprocess, "run", return_value=listener), \
+             patch.object(exporter.urllib.request, "urlopen", side_effect=responses), \
+             patch.object(sys, "argv", [str(SOURCE), "fixture", str(output)]), \
+             patch.object(sys, "stdout", new_callable=io.StringIO) as stdout:
+            exporter.main()
+            return json.loads(stdout.getvalue())
+
+    def test_invalid_step_counts_never_publish(self):
+        for total, size in ((True, 1), (False, 0), (1.9, 1), (-0.5, 0),
+                            (" 1", 1), ("1_0", 10), (None, 0), (2, 1)):
+            with self.subTest(total=total), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "out.json"
+                with self.assertRaises(ValueError):
+                    self.export_reply(output, [{}] * size, total)
+                self.assertFalse(output.exists())
+
+    def test_empty_non_array_steps_never_publish(self):
+        for steps in ({}, ""):
+            with self.subTest(steps=steps), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "out.json"
+                with self.assertRaises(ValueError):
+                    self.export_reply(output, steps, 0)
+                self.assertFalse(output.exists())
+
+    def test_integer_and_decimal_string_totals_publish_complete_arrays(self):
+        for total, steps in ((0, []), (1, [{}]), ("0", []), ("1", [{}])):
+            with self.subTest(total=total), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "out.json"
+                report = self.export_reply(output, steps, total)
+                self.assertEqual(report, {"steps": len(steps), "exported": True})
+                data = json.loads(output.read_bytes())
+                self.assertEqual(data["numTotalSteps"], len(steps))
+                self.assertEqual(len(data["trajectory"]["steps"]), len(steps))
+
+
 class ExportPublicationTests(unittest.TestCase):
     def export_to(self, output):
         # Exercise the CLI from argument parsing through its success report. No
