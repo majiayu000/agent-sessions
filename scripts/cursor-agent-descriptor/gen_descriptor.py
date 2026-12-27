@@ -171,6 +171,7 @@ def render_message(fn, path, local, indent, nested_msgs, nested_enums):
     out = [pad + 'name: "%s"' % short]
     oneofs = []
     entries = []
+    fields = []
     for spec in parts[1:]:
         tok = spec.split(" ")
         no, name, t = int(tok[0]), tok[1], tok[2]
@@ -178,6 +179,11 @@ def render_message(fn, path, local, indent, nested_msgs, nested_enums):
         last = t[-1]
         if last in "?*":
             extra, t = last, t[:-1]
+        fields.append((no, name, t, extra))
+        # DescriptorProto requires real oneofs before proto3 optional (synthetic) ones.
+        if extra not in (None, "*", "?") and extra not in oneofs:
+            oneofs.append(extra)
+    for no, name, t, extra in fields:
         f = [pad + "field {", pad + '  name: "%s"' % name, pad + "  number: %d" % no]
         if "," in t:
             k, v = t.split(",", 1)
@@ -193,8 +199,6 @@ def render_message(fn, path, local, indent, nested_msgs, nested_enums):
                 oneofs.append("_" + name)
                 f.append(pad + "  oneof_index: %d" % (len(oneofs) - 1))
             elif extra not in (None, "*"):
-                if extra not in oneofs:
-                    oneofs.append(extra)
                 f.append(pad + "  oneof_index: %d" % oneofs.index(extra))
         f.append(pad + '  json_name: "%s"' % camel(name))
         if extra == "?":
