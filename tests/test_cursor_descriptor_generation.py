@@ -22,7 +22,7 @@ def generate(reference, extra=""):
     bundle = '{"fixture.js"(t,e,r){' + root + others + extra + '}}'
     # The generator copies these declarations from the preceding descriptor.
     old = ('file {\n  name: "google_protobuf.proto"\n  package: "google.protobuf"\n'
-           + "".join(f'  message_type {{\n    name: "{name}"\n  }}\n'
+           + "".join(f'  message_type {{\n    name: "{name}"\n    reserved_name: "old"\n  }}\n'
                      for name in ("Value", "Struct", "ListValue"))
            + '  enum_type {\n    name: "NullValue"\n    value {\n'
              '      name: "NULL_VALUE"\n      number: 0\n    }\n  }\n}\n')
@@ -42,6 +42,38 @@ class GenerationTests(unittest.TestCase):
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn("agent.v1.ConversationStateStructure Missing", run.stderr)
                 self.assertEqual(run.stdout, "")
+
+    def test_nested_message_pulls_in_its_enclosing_messages_and_their_fields(self):
+        # No root refers to Outer or Middle directly. The generator still needs
+        # their declarations to attach Leaf at its fully qualified type name.
+        extra = (fixture_class("Leaf", "Outer.Middle.Leaf")
+                 + fixture_class("Mid", "Outer.Middle")
+                 + fixture_class("Outer", "Outer", "|1 sibling #0", ",Sibling")
+                 + fixture_class("Sibling", "Sibling"))
+        run = generate("Leaf", extra)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn('type_name: ".agent.v1.Outer.Middle.Leaf"', run.stdout)
+        self.assertRegex(run.stdout, r'(?s)  message_type \{\n    name: "Outer".*?'
+                         r'    nested_type \{\n      name: "Middle"\n'
+                         r'      nested_type \{\n        name: "Leaf"')
+        self.assertIn('type_name: ".agent.v1.Sibling"', run.stdout)
+        self.assertIn('  message_type {\n    name: "Sibling"', run.stdout)
+
+    def test_nested_enum_pulls_in_its_enclosing_message(self):
+        extra = (fixture_class("Outer", "Outer")
+                 + 'var Status=(0,c.QT)(c.r,"agent.v1.","Outer.Status",[[0,"UNKNOWN"]]);')
+        run = generate("Status", extra)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn('type_name: ".agent.v1.Outer.Status"', run.stdout)
+        self.assertIn('  message_type {\n    name: "Outer"\n'
+                      '    enum_type {\n      name: "Status"', run.stdout)
+
+    def test_missing_enclosing_message_fails_without_descriptor(self):
+        run = generate("Leaf", fixture_class("Leaf", "Absent.Leaf"))
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("agent.v1.Absent", run.stderr)
+        self.assertIn("agent.v1.Absent.Leaf", run.stderr)
+        self.assertEqual(run.stdout, "")
 
     def test_resolved_reference_emits_complete_descriptor(self):
         run = generate("Entry", fixture_class("Entry", "Detail"))

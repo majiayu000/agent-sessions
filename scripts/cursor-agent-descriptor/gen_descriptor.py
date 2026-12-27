@@ -77,7 +77,7 @@ for path, body in modules.items():
             names = [prefix + v for _, v in vals]
         else:
             names = [v for _, v in vals]
-        enums[(path, local)] = {"name": p + name, "values": [(n, no) for n, (no, _) in zip(names, vals)]}
+        enums[(path, local)] = {"name": p + name, "pkg": p, "values": [(n, no) for n, (no, _) in zip(names, vals)]}
 
 def resolve(path, ref):
     if "." in ref:
@@ -233,12 +233,29 @@ def render_enum(e, indent):
 def pkg_of(fn):
     return classes[msgs[fn]]["pkg"].rstrip(".") if fn in msgs else None
 
-all_names = set(msgs)
 def parent_of(fn, pkg):
     rel = fn[len(pkg) + 1:]
     if "." not in rel:
         return None
     return pkg + "." + rel.rsplit(".", 1)[0]
+
+# Field reachability alone can find Outer.Inner without visiting Outer.
+# Complete the enclosing-message closure after traversal so descriptors whose
+# parents were already reachable keep their original declaration order.
+while True:
+    symbols = [(name, pkg_of(name)) for name in msgs]
+    symbols.extend((name, enum["pkg"].rstrip(".")) for name, enum in enum_defs.items())
+    parents = {}
+    for name, pkg in symbols:
+        parent = parent_of(name, pkg)
+        if parent is not None and parent not in msgs:
+            parents.setdefault(parent, name)
+    if not parents:
+        break
+    for parent, child in parents.items():
+        if parent not in by_name:
+            sys.exit("missing enclosing message %s for %s" % (parent, child))
+        visit(parent)
 
 def build(fn, indent):
     pkg = pkg_of(fn)
