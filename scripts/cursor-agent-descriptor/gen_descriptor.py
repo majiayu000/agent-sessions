@@ -140,15 +140,13 @@ for r in ROOTS:
 def field_type(path, refs, t, owner):
     if not t.startswith("#"):
         return ("TYPE_" + SCALAR[int(t)], None)
-    r = resolve(path, refs[int(t[1:])])
-    if r is None:
-        return ("TYPE_MESSAGE", ".google.protobuf.UNRESOLVED")
+    ref = refs[int(t[1:])]
+    r = resolve(path, ref)
+    if r is None or (r[0] == "msg" and not classes[(r[1], r[2])].get("pkg")):
+        sys.exit("unresolved field reference %s %s" % (owner, ref))
     if r[0] == "wkt":
         return ("TYPE_MESSAGE", "." + r[1])
     if r[0] == "msg":
-        c = classes[(r[1], r[2])]
-        if not c.get("pkg"):
-            return ("TYPE_MESSAGE", ".google.protobuf.UNRESOLVED")
         return ("TYPE_MESSAGE", "." + full_name(r[1], r[2]))
     return ("TYPE_ENUM", "." + enums[(r[1], r[2])]["name"])
 

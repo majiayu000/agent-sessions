@@ -7,7 +7,8 @@ scripts only parse local text and write to stdout.
 1. `gen_descriptor.py` reads the bundle's compact protobuf-es specs and emits the
    transitive closure of the conversation-store root messages as a
    `FileDescriptorSet` text proto. The previous descriptor supplies the
-   `google.protobuf` well-known types.
+   `google.protobuf` well-known types. If a reachable field type cannot be resolved, generation
+   exits nonzero before writing a descriptor and reports the owning message and reference.
 2. `merge.py` keeps definitions that upstream removed (messages, fields, enum
    values) so older stores still decode, and aborts if a number is reused with a
    different definition or a field or enum value keeps its name but changes number.
