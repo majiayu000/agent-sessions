@@ -431,16 +431,30 @@ pub(super) fn document(
             result,
         )?;
         if agent == Agent::Antigravity {
-            let mut tail = result.events.split_off(start);
-            tail.retain(|e| match &e.value {
-                Event::ToolCall(c) => c.id.as_ref().is_none_or(|id| tool_ids.insert(id.clone())),
-                Event::Usage(u) => u
-                    .dedup_key
-                    .as_ref()
-                    .is_none_or(|id| usage_ids.insert(id.clone())),
-                _ => true,
-            });
-            result.events.extend(tail);
+            // Compact just the appended events in place. split_off allocated
+            // a temporary vector on every nonempty step, even when all
+            // events survived. Keep the first occurrence of each ID and the
+            // relative order of every retained event, including results.
+            let mut kept = start;
+            for index in start..result.events.len() {
+                let keep = match &result.events[index].value {
+                    Event::ToolCall(c) => {
+                        c.id.as_ref().is_none_or(|id| tool_ids.insert(id.clone()))
+                    }
+                    Event::Usage(u) => u
+                        .dedup_key
+                        .as_ref()
+                        .is_none_or(|id| usage_ids.insert(id.clone())),
+                    _ => true,
+                };
+                if keep {
+                    if kept != index {
+                        result.events.swap(kept, index);
+                    }
+                    kept += 1;
+                }
+            }
+            result.events.truncate(kept);
         }
     }
     if agent == Agent::Zed
