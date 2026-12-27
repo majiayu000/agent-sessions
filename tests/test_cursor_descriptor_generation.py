@@ -1,5 +1,6 @@
 """Exercise the Cursor generator CLI on synthetic bundle text; no installed CLI required."""
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -74,6 +75,23 @@ class GenerationTests(unittest.TestCase):
         self.assertIn("agent.v1.Absent", run.stderr)
         self.assertIn("agent.v1.Absent.Leaf", run.stderr)
         self.assertEqual(run.stdout, "")
+
+    def test_optional_fields_follow_real_oneofs_in_descriptor_order(self):
+        fields = "|1 early 9?|2 left 9 action|3 right 9 action|4 late 9?|5 count 5 choice"
+        run = generate("Entry", fixture_class("Entry", "Detail", fields))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        groups = re.findall(r'    oneof_decl \{\n      name: "([^"]+)"\n    \}', run.stdout)
+        self.assertEqual(groups, ["action", "choice", "_early", "_late"])
+        fields = re.findall(r'    field \{\n(.*?)\n    \}', run.stdout, re.S)
+        members = []
+        for field in fields:
+            index = re.search(r'oneof_index: (\d+)', field)
+            if index:
+                name = re.search(r'name: "([^"]+)"', field).group(1)
+                members.append((name, groups[int(index.group(1))], "proto3_optional: true" in field))
+        self.assertEqual(members, [("early", "_early", True), ("left", "action", False),
+                                   ("right", "action", False), ("late", "_late", True),
+                                   ("count", "choice", False)])
 
     def test_resolved_reference_emits_complete_descriptor(self):
         run = generate("Entry", fixture_class("Entry", "Detail"))
