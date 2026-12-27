@@ -39,35 +39,45 @@ fn text(
     let Some(content) = content else {
         return (String::new(), Vec::new());
     };
-    let parts: Vec<&str> = if strings && content.is_string() {
-        content.as_str().into_iter().collect()
-    } else {
-        content
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|block| {
-                allowed
-                    .contains(&block.get("type")?.as_str()?)
-                    .then(|| block.get("text")?.as_str())
-                    .flatten()
-            })
-            .collect()
-    };
-    let mut offset = 0;
-    let segments = if include_segments {
-        parts
-            .iter()
-            .map(|s| {
-                let range = offset..offset + s.len();
-                offset += s.len() + 1;
-                range
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    (parts.join("\n"), segments)
+    if strings && let Some(value) = content.as_str() {
+        let segments = if include_segments {
+            std::iter::once(0..value.len()).collect()
+        } else {
+            Vec::new()
+        };
+        return (value.to_owned(), segments);
+    }
+
+    let parts = content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|block| {
+            allowed
+                .contains(&block.get("type")?.as_str()?)
+                .then(|| block.get("text")?.as_str())
+                .flatten()
+        });
+    // Size the final output and optional ranges from borrowed blocks, without
+    // retaining a temporary vector of references to every selected part.
+    let (count, bytes) = parts
+        .clone()
+        .fold((0usize, 0usize), |(count, bytes), part| {
+            (count + 1, bytes + part.len())
+        });
+    let mut body = String::with_capacity(bytes + count.saturating_sub(1));
+    let mut segments = Vec::with_capacity(if include_segments { count } else { 0 });
+    for (i, part) in parts.enumerate() {
+        if i != 0 {
+            body.push('\n');
+        }
+        let start = body.len();
+        body.push_str(part);
+        if include_segments {
+            segments.push(start..body.len());
+        }
+    }
+    (body, segments)
 }
 
 /// Project user/assistant records without filtering meta/control content. Empty
