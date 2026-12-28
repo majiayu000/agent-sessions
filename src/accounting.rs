@@ -19,7 +19,6 @@ pub(crate) fn counts(
     policy: AccountingPolicy,
 ) -> Result<(TokenCounts, Vec<UsageAdjustment>), LineErrorKind> {
     let statistics = policy == AccountingPolicy::UsageStatistics;
-    let mut corrected: Option<Value> = None;
     let mut adjustments = Vec::new();
     if statistics && claude {
         for key in [
@@ -29,7 +28,6 @@ pub(crate) fn counts(
             "cache_read_input_tokens",
         ] {
             if let Some(original) = v.get(key).and_then(Value::as_i64).filter(|n| *n < 0) {
-                corrected.get_or_insert_with(|| v.clone())[key] = Value::from(0);
                 adjustments.push(UsageAdjustment::NegativeClamped {
                     field: key.into(),
                     original,
@@ -41,29 +39,25 @@ pub(crate) fn counts(
             .and_then(Value::as_i64)
             .filter(|n| *n < 0)
         {
-            corrected.get_or_insert_with(|| v.clone())["cache_creation"]["ephemeral_1h_input_tokens"] =
-                Value::from(0);
             adjustments.push(UsageAdjustment::NegativeClamped {
                 field: "ephemeral_1h_input_tokens".into(),
                 original,
             });
         }
-        let current = corrected.as_ref().unwrap_or(v);
-        let total = current
-            .get("cache_creation_input_tokens")
-            .and_then(Value::as_u64);
-        let original = current
+        let total = v.get("cache_creation_input_tokens").and_then(|n| {
+            n.as_u64()
+                .or_else(|| n.as_i64().filter(|n| *n < 0).map(|_| 0))
+        });
+        let original = v
             .pointer("/cache_creation/ephemeral_1h_input_tokens")
             .and_then(Value::as_u64);
         if let (Some(total), Some(original)) = (total, original)
             && original > total
         {
-            corrected.get_or_insert_with(|| v.clone())["cache_creation"]["ephemeral_1h_input_tokens"] =
-                Value::from(total);
             adjustments.push(UsageAdjustment::CacheTtlCapped { original, total });
         }
     }
-    let counts = crate::tokens::parse_counts(corrected.as_ref().unwrap_or(v), claude, statistics)?;
+    let counts = crate::tokens::parse_counts(v, claude, statistics)?;
     if counts.is_missing() {
         adjustments.push(UsageAdjustment::UnreportedCounters);
     }

@@ -153,21 +153,30 @@ fn count(v: &Value, key: &str) -> Result<Option<u64>, LineErrorKind> {
 pub(crate) fn parse_counts(
     v: &Value,
     claude: bool,
-    allow_missing: bool,
+    statistics: bool,
 ) -> Result<TokenCounts, LineErrorKind> {
     if !v.is_object() {
         return Err(LineErrorKind::InvalidField("usage".into()));
     }
+    // Normalize the five supported negative counters directly, without cloning
+    // the potentially large usage object (including unknown metadata).
+    let normalized_count = |v: &Value, key: &str| {
+        if statistics && claude && v.get(key).and_then(Value::as_i64).is_some_and(|n| n < 0) {
+            Ok(Some(0))
+        } else {
+            count(v, key)
+        }
+    };
     let cache_read = if claude {
-        count(v, "cache_read_input_tokens")?
+        normalized_count(v, "cache_read_input_tokens")?
     } else {
         count(v, "cached_input_tokens")?.or(count(v, "cache_read_input_tokens")?)
     };
-    let result = TokenCounts {
-        input: count(v, "input_tokens")?,
-        output: count(v, "output_tokens")?,
+    let mut result = TokenCounts {
+        input: normalized_count(v, "input_tokens")?,
+        output: normalized_count(v, "output_tokens")?,
         cache_read,
-        cache_write: count(
+        cache_write: normalized_count(
             v,
             if claude {
                 "cache_creation_input_tokens"
@@ -177,17 +186,21 @@ pub(crate) fn parse_counts(
         )?,
         cache_write_1h: match v.get("cache_creation") {
             None | Some(Value::Null) => None,
-            Some(c) if c.is_object() => count(c, "ephemeral_1h_input_tokens")?,
+            Some(c) if c.is_object() => normalized_count(c, "ephemeral_1h_input_tokens")?,
             _ => return Err(LineErrorKind::InvalidField("cache_creation".into())),
         },
         reasoning: count(v, "reasoning_output_tokens")?,
         reported_total: count(v, "total_tokens")?,
     };
-    if result.is_missing() && !allow_missing {
+    if result.is_missing() && !statistics {
         return Err(LineErrorKind::MissingField("usage counters"));
     }
     if matches!((result.cache_write_1h,result.cache_write),(Some(h),Some(w)) if h>w) {
-        return Err(LineErrorKind::InvalidField("cache_creation".into()));
+        if statistics && claude {
+            result.cache_write_1h = result.cache_write;
+        } else {
+            return Err(LineErrorKind::InvalidField("cache_creation".into()));
+        }
     }
     Ok(result)
 }
