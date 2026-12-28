@@ -119,7 +119,12 @@ pub(crate) fn text_projection(
     role: Option<crate::Role>,
 ) -> Result<(String, Vec<std::ops::Range<usize>>), LineErrorKind> {
     if let Some(s) = v.as_str() {
-        return Ok((s.to_owned(), std::iter::once(0..s.len()).collect()));
+        let segments = if role.is_some() {
+            std::iter::once(0..s.len()).collect()
+        } else {
+            Vec::new()
+        };
+        return Ok((s.to_owned(), segments));
     }
     let blocks = v
         .as_array()
@@ -153,11 +158,16 @@ pub(crate) fn text_projection(
             other => parsed.unknown.push(format!("content:{other}")),
         }
     }
+    // The role-less tool-output path only consumes the text. Message
+    // projections retain byte ranges, exactly one per selected text part.
     let mut segments = Vec::new();
-    let mut offset = 0;
-    for part in &parts {
-        segments.push(offset..offset + part.len());
-        offset += part.len() + 1;
+    if role.is_some() {
+        segments.reserve_exact(parts.len());
+        let mut offset = 0;
+        for part in &parts {
+            segments.push(offset..offset + part.len());
+            offset += part.len() + 1;
+        }
     }
     Ok((parts.join("\n"), segments))
 }
@@ -244,4 +254,72 @@ pub(crate) fn tally(map: &mut BTreeMap<String, u64>, key: &str) {
     };
     let count = map.entry(key.to_owned()).or_default();
     *count = count.saturating_add(1);
+}
+
+#[cfg(test)]
+mod text_range_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn text_only_projection_does_not_allocate_discarded_ranges() {
+        let parts: Vec<_> = (0..1025)
+            .map(|i| ["", "a", "界🙂", "line\ninside"][i % 4])
+            .collect();
+        let blocks: Vec<_> = parts
+            .iter()
+            .flat_map(|part| {
+                [
+                    json!({"type":"text","text":part}),
+                    json!({"type":"thinking","thinking":"fixture"}),
+                ]
+            })
+            .collect();
+        let mut capacities = Vec::new();
+        for (content, expected) in [
+            (json!("界🙂"), "界🙂".to_owned()),
+            (json!(blocks), parts.join("\n")),
+        ] {
+            let mut parsed = Parsed::default();
+            let (body, ranges) = text_projection(&content, &mut parsed, None).unwrap();
+            assert_eq!(body, expected);
+            capacities.push(ranges.capacity());
+            assert!(parsed.events.is_empty());
+            assert!(parsed.unknown.is_empty());
+        }
+        eprintln!("text-only discarded range capacity: {capacities:?}");
+        assert_eq!(capacities, [0, 0]);
+    }
+
+    #[test]
+    fn message_projection_retains_exact_utf8_ranges() {
+        for (content, parts) in [
+            (json!(""), vec![""]),
+            (json!("界🙂"), vec!["界🙂"]),
+            (json!([]), vec![]),
+            (
+                json!([
+                    {"type":"text","text":""},
+                    {"type":"thinking","thinking":"fixture"},
+                    {"type":"input_text","text":"界"},
+                    {"type":"output_text","text":"🙂"},
+                    {"type":"text","text":"line\ninside"},
+                    {"type":"text","text":""},
+                ]),
+                vec!["", "界", "🙂", "line\ninside", ""],
+            ),
+        ] {
+            let mut parsed = Parsed::default();
+            let (body, ranges) =
+                text_projection(&content, &mut parsed, Some(crate::Role::User)).unwrap();
+            assert_eq!(body, parts.join("\n"));
+            assert_eq!(ranges.len(), parts.len());
+            let mut offset = 0;
+            for (range, part) in ranges.into_iter().zip(parts) {
+                assert_eq!(range, offset..offset + part.len());
+                assert_eq!(&body[range], part);
+                offset += part.len() + 1;
+            }
+        }
+    }
 }
