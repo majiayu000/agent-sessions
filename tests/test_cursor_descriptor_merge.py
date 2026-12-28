@@ -119,6 +119,19 @@ class MergeDescriptorTests(unittest.TestCase):
         self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
         self.assertEqual(merged.stdout, unchanged.stdout)
 
+    def test_restored_field_stays_with_surviving_oneof_members(self):
+        declarations = ('oneof_decl {\nname: "first"\n}\n'
+                        'oneof_decl {\nname: "second"\n}\n')
+        first = field("kept", 1, oneof_index=0)
+        gone = field("old_member", 2, oneof_index=0)
+        second = field("other", 3, oneof_index=1)
+        old = first + gone + second + declarations
+        merged = self.merge(old, first + second + declarations)
+        unchanged = self.merge(old, old)
+        self.assertEqual(merged.returncode, 0, merged.stderr)
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertEqual(merged.stdout, unchanged.stdout)
+
     def test_restored_real_oneof_precedes_optional_groups_and_preserves_members(self):
         def declarations(*names):
             return "".join(f'oneof_decl {{\nname: "{name}"\n}}\n' for name in names)
