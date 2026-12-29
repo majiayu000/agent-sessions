@@ -336,3 +336,43 @@ fn null_codex_title_does_not_discard_the_last_named_title() {
     assert_eq!(titles.len(), 1);
     assert_eq!(titles["one"].text, "named");
 }
+
+#[test]
+fn escaped_titles_preserve_replacement_and_whitespace_semantics() {
+    let home = tempfile::tempdir().unwrap();
+    let roots = Roots::from_home(home.path());
+    let codex = roots.codex.as_ref().unwrap();
+    let claude = roots.claude.as_ref().unwrap().join("projects/p");
+    fs::create_dir_all(codex).unwrap();
+    fs::create_dir_all(&claude).unwrap();
+    let rows = [
+        ("one", r"\u0061\u0062"),
+        ("two", r"\u0063 "),
+        ("one", r"\u0064\u0065"),
+        ("one", r"\u0066\u0067\u0068"),
+        ("two", r"\u0020\u0020"),
+        ("three", r"\u0020\u4e2d\u0020"),
+    ];
+    for agent in [Agent::ClaudeCode, Agent::Codex] {
+        let (id, field) = match agent {
+            Agent::ClaudeCode => ("sessionId", "summary"),
+            _ => ("id", "thread_name"),
+        };
+        let encoded = rows.map(|(key, value)| format!(r#"{{"{id}":"{key}","{field}":"{value}"}}"#));
+        if agent == Agent::ClaudeCode {
+            fs::write(
+                claude.join("sessions-index.json"),
+                format!(r#"{{"entries":[{}]}}"#, encoded.join(",")),
+            )
+            .unwrap();
+        } else {
+            fs::write(codex.join("session_index.jsonl"), encoded.join("\n")).unwrap();
+        }
+        let ids = ["one".into(), "two".into(), "three".into()];
+        let titles = load_session_titles(agent, &roots, &ids).unwrap();
+        assert_eq!(titles.len(), 3);
+        assert_eq!(titles["one"].text, "fgh");
+        assert_eq!(titles["two"].text, "c");
+        assert_eq!(titles["three"].text, "中");
+    }
+}

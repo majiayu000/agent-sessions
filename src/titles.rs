@@ -68,16 +68,26 @@ pub struct TitleReadResult {
     pub errors: Vec<TitleReadError>,
 }
 impl TitleReadResult {
-    fn remember_title(&mut self, id: Cow<'_, str>, text: &str, origin: SessionTitleOrigin) {
+    fn remember_title(&mut self, id: Cow<'_, str>, text: Cow<'_, str>, origin: SessionTitleOrigin) {
+        let trimmed = text.trim();
+        // An already decoded, untrimmed String can become the retained title
+        // directly. Only allocate a new buffer when borrowing or trimming.
+        let retained = |text: Cow<'_, str>| {
+            if text.trim().len() == text.len() {
+                text.into_owned()
+            } else {
+                text.trim().to_owned()
+            }
+        };
         if let Some(previous) = self.titles.get_mut(id.as_ref()) {
-            if previous.text != text {
+            if previous.text != trimmed {
                 // Same-length revisions fit the retained allocation without
                 // extending the lifetime of a larger discarded title.
-                if previous.text.len() == text.len() {
+                if previous.text.len() == trimmed.len() {
                     previous.text.clear();
-                    previous.text.push_str(text);
+                    previous.text.push_str(trimmed);
                 } else {
-                    previous.text = text.to_owned();
+                    previous.text = retained(text);
                 }
             }
             previous.origin = origin;
@@ -85,7 +95,7 @@ impl TitleReadResult {
             self.titles.insert(
                 id.into_owned(),
                 SessionTitle {
-                    text: text.to_owned(),
+                    text: retained(text),
                     origin,
                 },
             );
@@ -259,7 +269,7 @@ fn codex(
         if ids.contains(row.id.as_ref())
             && let Some(name) = row.thread_name.filter(|s| !s.trim().is_empty())
         {
-            result.remember_title(row.id, name.trim(), SessionTitleOrigin::SourceTitle);
+            result.remember_title(row.id, name, SessionTitleOrigin::SourceTitle);
         }
     }
     Ok(())
@@ -330,7 +340,7 @@ fn claude_index(
         if ids.contains(row.session_id.as_ref())
             && let Some(s) = row.summary.filter(|s| !s.trim().is_empty())
         {
-            result.remember_title(row.session_id, s.trim(), SessionTitleOrigin::SourceSummary);
+            result.remember_title(row.session_id, s, SessionTitleOrigin::SourceSummary);
         }
     }
     Ok(())
