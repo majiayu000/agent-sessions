@@ -11,11 +11,22 @@ pub(crate) fn call(
     slot: usize,
     p: &mut Parsed,
 ) {
+    call_with_kind(ToolCallKind::Function, id, name, args, slot, p);
+}
+
+pub(super) fn call_with_kind(
+    kind: ToolCallKind,
+    id: Option<String>,
+    name: &str,
+    args: Option<&Value>,
+    slot: usize,
+    p: &mut Parsed,
+) {
     if p.wants(EventKinds::TOOL_CALL) {
         p.emit(
             slot,
             Event::ToolCall(ToolCall {
-                kind: ToolCallKind::Function,
+                kind,
                 id,
                 name: name.into(),
                 arguments: match args {
