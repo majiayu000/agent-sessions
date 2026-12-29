@@ -66,28 +66,30 @@ pub(crate) fn parse(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), 
                         Role::Assistant
                     }),
                 )?;
-                let is_meta = flag(
-                    v.get("isMeta")
-                        .or_else(|| v.get("is_meta"))
-                        .or_else(|| m.get("isMeta"))
-                        .or_else(|| m.get("is_meta")),
-                    "isMeta",
-                )?;
-                p.emit(
-                    1,
-                    Event::Message(Message {
-                        role: if kind == "user" {
-                            Role::User
-                        } else {
-                            Role::Assistant
-                        },
-                        text: body,
-                        text_segments,
-                        is_meta,
-                        is_sidechain: flag(v.get("isSidechain"), "isSidechain")?,
-                        parent_id: string(v, "parentUuid"),
-                    }),
-                );
+                if p.wants(EventKinds::MESSAGE) {
+                    let is_meta = flag(
+                        v.get("isMeta")
+                            .or_else(|| v.get("is_meta"))
+                            .or_else(|| m.get("isMeta"))
+                            .or_else(|| m.get("is_meta")),
+                        "isMeta",
+                    )?;
+                    p.emit(
+                        1,
+                        Event::Message(Message {
+                            role: if kind == "user" {
+                                Role::User
+                            } else {
+                                Role::Assistant
+                            },
+                            text: body,
+                            text_segments,
+                            is_meta,
+                            is_sidechain: flag(v.get("isSidechain"), "isSidechain")?,
+                            parent_id: string(v, "parentUuid"),
+                        }),
+                    );
+                }
             }
             if (p.wants(EventKinds::TOOL_CALL) || p.wants(EventKinds::TOOL_RESULT))
                 && let Some(c) = m.get("content")
