@@ -36,8 +36,14 @@ fn events(dir: &Path) -> Result<Vec<PathBuf>, ImportError> {
         let Some(index) = name
             .to_str()
             .and_then(|n| n.strip_prefix("event-"))
-            .filter(|n| n.ends_with(".json"))
+            .and_then(|n| n.strip_suffix(".json"))
             .and_then(|n| n.split_once('-'))
+            .filter(|(idx, id)| {
+                idx.len() >= 5
+                    && idx.bytes().all(|b| b.is_ascii_digit())
+                    && id.len() >= 8
+                    && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+            })
             .and_then(|(idx, _)| idx.parse::<u64>().ok())
         else {
             continue;

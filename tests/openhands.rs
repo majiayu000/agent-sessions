@@ -9,7 +9,7 @@ fn write(dir: &Path, base: Value, events: &[(u64, Value)]) {
     std::fs::create_dir_all(dir.join("events")).unwrap();
     std::fs::write(dir.join("base_state.json"), base.to_string()).unwrap();
     for (i, e) in events {
-        let name = format!("event-{i:05}-{}.json", e["id"].as_str().unwrap());
+        let name = format!("event-{i:05}-{i:08x}.json");
         std::fs::write(dir.join("events").join(name), e.to_string()).unwrap();
     }
 }
@@ -229,4 +229,45 @@ fn openhands_null_nested_content_keeps_outer_extended_content() {
         })
         .collect::<Vec<_>>();
     assert_eq!(records, ["null", "nested"]);
+}
+
+#[test]
+fn openhands_ignores_backup_and_non_event_json_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let events = dir.path().join("events");
+    std::fs::create_dir(&events).unwrap();
+    std::fs::write(dir.path().join("base_state.json"), r#"{"id":"fixture"}"#).unwrap();
+    let row = |id: &str| {
+        json!({"kind":"MessageEvent","id":id,"llm_message":{"role":"user","content":id}})
+            .to_string()
+    };
+    let valid = [
+        ("event-00002-aBcd1234.json", "aBcd1234"),
+        ("event-100000-1234-abCD.json", "1234-abCD"),
+    ];
+    for (name, id) in valid {
+        std::fs::write(events.join(name), row(id)).unwrap();
+    }
+    for name in [
+        "event-00002-aBcd1234.copy.json",
+        "event-2-aBcd1234.json",
+        "event-+0002-aBcd1234.json",
+        "event-00002-abc.json",
+        "event-00002-zzzzzzzz.json",
+        "event-00002-.json",
+    ] {
+        std::fs::write(events.join(name), row("not-an-event")).unwrap();
+    }
+    let result = import_session(Agent::OpenHands, dir.path(), &ReadOptions::default()).unwrap();
+    let messages: Vec<_> = result
+        .events
+        .iter()
+        .filter_map(|e| match &e.value {
+            Event::Message(m) => Some(m.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(messages, ["aBcd1234", "1234-abCD"]);
+    assert_eq!(result.summary.lines, 3);
+    assert!(result.summary.is_supported());
 }
