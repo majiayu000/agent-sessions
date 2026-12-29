@@ -3,29 +3,32 @@ use super::*;
 
 // AI SDK messages stored by Cursor's checkpoint compactor. Tool bodies must be
 // removed from prose before projection; the original argument/result stays intact.
-pub(crate) fn cursor_cli_prompt(v: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
-    let Some(blocks) = v.get("content").and_then(Value::as_array) else {
-        return api_message(v, p);
+pub(crate) fn cursor_cli_prompt(mut native: Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
+    let Some(blocks) = native.get_mut("content").and_then(Value::as_array_mut) else {
+        return api_message(&native, p);
     };
-    let mut native = v.clone();
+    // The importer owns this decoded prompt. Move its prose blocks instead
+    // of cloning the full prompt and then cloning prose a second time.
+    let blocks = std::mem::take(blocks);
+    let block_count = blocks.len();
     let mut prose = Vec::new();
     let mut prose_indices = Vec::new();
-    for (slot, block) in blocks.iter().enumerate() {
+    for (slot, block) in blocks.into_iter().enumerate() {
         match block.get("type").and_then(Value::as_str) {
             Some("tool-call") if p.wants(EventKinds::TOOL_CALL) => call(
-                string(block, "toolCallId"),
-                required(block, "toolName")?,
+                string(&block, "toolCallId"),
+                required(&block, "toolName")?,
                 block.get("args").or_else(|| block.get("input")),
                 slot + 3,
                 p,
             ),
             Some("tool-result") if p.wants(EventKinds::TOOL_RESULT) => {
-                prompt_tool_result(block, slot + 3, p)?;
+                prompt_tool_result(&block, slot + 3, p)?;
             }
             Some("tool-call" | "tool-result") => {}
             _ => {
                 prose_indices.push(slot);
-                prose.push(block.clone());
+                prose.push(block);
             }
         }
     }
@@ -42,7 +45,7 @@ pub(crate) fn cursor_cli_prompt(v: &Value, p: &mut Parsed) -> Result<(), LineErr
                 *slot = 3 + prose_indices
                     .get(index)
                     .copied()
-                    .unwrap_or_else(|| blocks.len() + index - prose_indices.len());
+                    .unwrap_or_else(|| block_count + index - prose_indices.len());
             }
         }
     }
