@@ -217,6 +217,7 @@ pub fn project_transcript(agent: Agent, v: &Value) -> TranscriptProjection {
         _ => {
             let mut state = crate::parser::State::default();
             let mut parsed = crate::parser::Parsed {
+                at,
                 include: crate::EventKinds::MESSAGE.union(crate::EventKinds::META),
                 ..Default::default()
             };
