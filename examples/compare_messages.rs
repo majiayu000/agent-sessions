@@ -161,8 +161,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "elapsed_ms":start.elapsed().as_millis()
         }))?
     );
-    if different > 0 || incomplete > 0 || !files.errors.is_empty() {
-        return Err("comparison has differences or incomplete files".into());
+    check_comparison(messages, different, incomplete, files.errors.len())?;
+    Ok(())
+}
+
+fn check_comparison(
+    messages: u64,
+    different: u64,
+    incomplete: u64,
+    discovery_errors: usize,
+) -> Result<(), &'static str> {
+    if different > 0 || incomplete > 0 || discovery_errors > 0 {
+        return Err("comparison has differences or incomplete files");
+    }
+    if messages == 0 {
+        return Err("no user or assistant messages were compared");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_comparison;
+
+    #[test]
+    fn success_requires_message_evidence_and_no_errors() {
+        assert_eq!(
+            check_comparison(0, 0, 0, 0),
+            Err("no user or assistant messages were compared"),
+        );
+        assert!(check_comparison(1, 0, 0, 0).is_ok());
+        for (different, incomplete, errors) in [(1, 0, 0), (0, 1, 0), (0, 0, 1)] {
+            for messages in [0, 1] {
+                assert_eq!(
+                    check_comparison(messages, different, incomplete, errors),
+                    Err("comparison has differences or incomplete files"),
+                );
+            }
+        }
+    }
 }
