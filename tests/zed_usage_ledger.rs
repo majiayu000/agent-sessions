@@ -62,7 +62,9 @@ fn zed_absent_empty_and_valid_ledgers_keep_their_meaning() {
     let event = &result.events[0];
     assert_eq!(
         event.sources,
-        [ImportSource::JsonPointer("/request_token_usage/r~1~0".into())]
+        [ImportSource::JsonPointer(
+            "/request_token_usage/r~1~0".into()
+        )]
     );
     let Event::Usage(usage) = &event.value else {
         panic!("usage")

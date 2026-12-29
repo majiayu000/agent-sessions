@@ -459,7 +459,9 @@ pub(super) fn document(
     }
     if agent == Agent::Zed
         && opts.include.contains(EventKinds::USAGE)
-        && let Some(usage) = v.get("request_token_usage").filter(|value| !value.is_null())
+        && let Some(usage) = v
+            .get("request_token_usage")
+            .filter(|value| !value.is_null())
     {
         let usage = usage
             .as_object()
