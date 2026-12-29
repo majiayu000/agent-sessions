@@ -124,6 +124,20 @@ class GenerationTests(unittest.TestCase):
                                    ("right", "action", False), ("late", "_late", True),
                                    ("count", "choice", False)])
 
+    def test_optional_group_names_do_not_collide_with_real_oneofs_or_fields(self):
+        # The optional field occurs before both the real group and the other
+        # field that occupy its first two candidate names.
+        fields = "|1 item 9?|2 branch 9 _item|3 X_item 9|4 _meta 9?|5 fine 5?"
+        run = generate("Entry", fixture_class("Entry", "Detail", fields))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        groups = re.findall(r'    oneof_decl \{\n      name: "([^"]+)"\n    \}', run.stdout)
+        self.assertEqual(groups, ["_item", "XX_item", "X_meta", "_fine"])
+        members = re.findall(r'    field \{\n      name: "([^"]+)"\n[^}]*?oneof_index: (\d+)',
+                             run.stdout)
+        self.assertEqual([(name, groups[int(index)]) for name, index in members],
+                         [("item", "XX_item"), ("branch", "_item"),
+                          ("_meta", "X_meta"), ("fine", "_fine")])
+
     def test_resolved_reference_emits_complete_descriptor(self):
         run = generate("Entry", fixture_class("Entry", "Detail"))
         self.assertEqual(run.returncode, 0, run.stderr)

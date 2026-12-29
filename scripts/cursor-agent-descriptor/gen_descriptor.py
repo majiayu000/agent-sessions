@@ -195,6 +195,10 @@ def render_message(fn, path, local, indent, nested_msgs, nested_enums):
         # DescriptorProto requires real oneofs before proto3 optional (synthetic) ones.
         if extra not in (None, "*", "?") and extra not in oneofs:
             oneofs.append(extra)
+    # Match protoc's synthetic oneof naming even when a real oneof or field
+    # already owns the preferred name. Later fields can reserve names too.
+    reserved = set(oneofs)
+    reserved.update(name for _, name, _, _ in fields)
     for no, name, t, extra in fields:
         f = [pad + "field {", pad + '  name: "%s"' % name, pad + "  number: %d" % no]
         if "," in t:
@@ -208,7 +212,11 @@ def render_message(fn, path, local, indent, nested_msgs, nested_enums):
             if tn:
                 f.append(pad + '  type_name: "%s"' % tn)
             if extra == "?":
-                oneofs.append("_" + name)
+                synthetic = name if name.startswith("_") else "_" + name
+                while synthetic in reserved:
+                    synthetic = "X" + synthetic
+                reserved.add(synthetic)
+                oneofs.append(synthetic)
                 f.append(pad + "  oneof_index: %d" % (len(oneofs) - 1))
             elif extra not in (None, "*"):
                 f.append(pad + "  oneof_index: %d" % oneofs.index(extra))
