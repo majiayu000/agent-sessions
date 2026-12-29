@@ -99,3 +99,47 @@ fn cline_cli_join_preserves_empty_strings_and_skips_non_strings() {
         if result.text == "\n日本\n" && result.output.as_ref() == Some(&rows))
     );
 }
+
+#[test]
+fn cline_cli_structured_results_report_native_outcomes() {
+    for (statuses, outer, expected) in [
+        (vec![true], None, false),
+        (vec![false], None, true),
+        (vec![true, false], None, true),
+        (vec![false, true], None, true),
+        (vec![true], Some(true), true),
+        (vec![false], Some(false), false),
+    ] {
+        let rows: Vec<_> = statuses
+            .into_iter()
+            .map(|success| json!({"result":"row","success":success}))
+            .collect();
+        let mut block = json!({"type":"tool_result","tool_use_id":"a","content":rows});
+        if let Some(flag) = outer {
+            block["is_error"] = json!(flag);
+        }
+        let snapshot = json!({"messages":[{"role":"user","content":[block]}]}).to_string();
+        for include in [EventKinds::ALL, EventKinds::TOOL_RESULT] {
+            let imported = import_session_from(
+                Agent::ClineCli,
+                Cursor::new(snapshot.as_bytes()),
+                &ReadOptions {
+                    include,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let mut tools = imported
+                .events
+                .iter()
+                .filter_map(|event| match &event.value {
+                    Event::ToolResult(result) => Some(result),
+                    _ => None,
+                });
+            let result = tools.next().unwrap();
+            assert_eq!(result.is_error, Some(expected));
+            assert_eq!(result.output.as_ref(), Some(&json!(rows)));
+            assert!(tools.next().is_none());
+        }
+    }
+}

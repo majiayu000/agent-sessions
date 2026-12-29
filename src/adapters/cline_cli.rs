@@ -10,10 +10,10 @@ pub(super) fn structured_result(block: &Value) -> Option<ToolResult> {
     }
     let mut bytes = 0;
     let mut strings: usize = 0;
+    let mut any_failed = false;
     for row in rows {
-        if !row.get("success").is_some_and(Value::is_boolean) {
-            return None;
-        }
+        let success = row.get("success")?.as_bool()?;
+        any_failed |= !success;
         if let Some(text) = row.get("result")?.as_str() {
             bytes += text.len();
             strings += 1;
@@ -33,7 +33,10 @@ pub(super) fn structured_result(block: &Value) -> Option<ToolResult> {
     }
     Some(ToolResult {
         call_id: string(block, "tool_use_id"),
-        is_error: block.get("is_error").and_then(Value::as_bool),
+        is_error: block
+            .get("is_error")
+            .and_then(Value::as_bool)
+            .or(Some(any_failed)),
         text,
         output: Some(output.clone()),
     })
