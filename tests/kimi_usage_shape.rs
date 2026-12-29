@@ -3,7 +3,13 @@ use serde_json::{Value, json};
 
 #[test]
 fn malformed_kimi_usage_is_only_rejected_when_selected() {
-    for payload in [Value::Null, json!(false), json!(12), json!("bad"), json!([])] {
+    for payload in [
+        Value::Null,
+        json!(false),
+        json!(12),
+        json!("bad"),
+        json!([]),
+    ] {
         let row = json!({"type":"usage.record","usage":payload}).to_string();
         for include in [EventKinds::ALL, EventKinds::USAGE] {
             let err = import_session_from(
