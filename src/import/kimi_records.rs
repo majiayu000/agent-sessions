@@ -114,6 +114,9 @@ pub(super) fn record(
         }
         "usage.record" if p.wants(EventKinds::USAGE) => {
             let u = v.get("usage").ok_or(LineErrorKind::MissingField("usage"))?;
+            if !u.is_object() {
+                return Err(LineErrorKind::InvalidField("usage".into()).into());
+            }
             p.emit(
                 2,
                 Event::Usage(Usage {
