@@ -131,6 +131,7 @@ fn message(
         let data = part.get("data").unwrap_or(&Value::Null);
         match kind {
             "text" => text.push(Value::String(crate::parser::required(data, "text")?.into())),
+            "tool_call" if !p.wants(EventKinds::TOOL_CALL) => {}
             "tool_call" => adapters::call(
                 crate::parser::string(data, "id"),
                 crate::parser::required(data, "name")?,
