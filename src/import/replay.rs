@@ -332,14 +332,16 @@ pub(super) fn kimi(
             "TurnBegin" | "SteerInput" => {
                 flush_text(&mut text, &mut text_sources, &mut at, opts, result)?;
                 flush_call(&mut call, opts, result)?;
-                crate::adapters::message(
-                    Role::User,
-                    payload
-                        .get("user_input")
-                        .ok_or(LineErrorKind::MissingField("user_input"))?,
-                    payload,
-                    &mut p,
-                )?;
+                if p.wants(EventKinds::MESSAGE) || p.wants(EventKinds::CONTENT) {
+                    crate::adapters::message(
+                        Role::User,
+                        payload
+                            .get("user_input")
+                            .ok_or(LineErrorKind::MissingField("user_input"))?,
+                        payload,
+                        &mut p,
+                    )?;
+                }
             }
             "ContentPart" => {
                 if payload.get("type").and_then(Value::as_str) == Some("text") {
