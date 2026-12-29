@@ -3,7 +3,8 @@
 These are implementation observations, not provider guarantees. Initial source
 baselines: ccstats 2e2a766, remem 7f4e144f, refine 88ceb45. Local structure-only
 inspection confirmed Codex 0.156.1 token_usage_record payload. Tests are synthetic.
-The reference describes agent-sessions 0.2.0; provider formats may change.
+The field observations below began with agent-sessions 0.2.0. The typed content
+and tool projections described here are for 0.5; provider formats may change.
 
 [Crate and quick start](../README.md) · [API docs](https://docs.rs/agent-sessions) ·
 [Synthetic fixtures](../tests/fixtures)
@@ -58,7 +59,10 @@ Raw `source`, `thread_source`, and `originator` remain available to callers.
 response_item.message provides role/content. Event-msg mirrors of user/assistant
 messages are counted as ignored to avoid duplicate conversations. Function and
 custom-tool calls retain raw arguments; result records retain call_id/output.
-Reasoning and selected system events are intentionally ignored and counted.
+In response-item mode, `payload.type: "reasoning"` is preserved as `Event::Content`.
+The `event_msg.agent_reasoning` mirror is ignored. In the default `Auto` mode,
+`session_meta.payload.history_mode: "paginated"` selects completed items instead
+of response items; a completed `Reasoning` item supplies the native content there.
 
 event_msg.token_count.info provides total_token_usage and optional last_token_usage;
 info:null can be a rate-limit-only update. Cache read aliases are accepted. Missing
@@ -70,9 +74,10 @@ Unknown top-level types, response/event subtypes, roles and content block types
 are counted. Invalid known fields produce line errors. Add fixtures before adding
 a type to the known-ignored set; ignoring is an explicit compatibility decision.
 
-Observed tool_search_output records carry a tools catalog rather than an output
-string. They and Claude tool_reference blocks are known-ignored projections,
-with explicit counters and synthetic fixtures. They are not ordinary tool results.
+In response-item mode, a Codex `tool_search_output` is an `Event::ToolResult`
+when tool results are selected. Read `ToolResult.output` for the native payload,
+including its tools catalog; a catalog need not have display text. Claude
+`tool_reference` message blocks are native `Event::Content`, not tool results.
 
 ## Token usage: select one Codex ledger
 
@@ -126,9 +131,15 @@ Line errors may be recoverable, but fatal IO, limit, and snapshot errors end the
 iterator. Always inspect `finish()`: reaching an iterator's end alone does not
 prove a complete snapshot. See [failure contracts](../README.md#reading-and-failure-contracts).
 
-Typed events are text/usage/tool projections. Thinking and image contents are
-not exported, and known ignored records differ from unknown records. For an
-archive that needs every byte, use `read_raw_file` / `read_raw_from`: these keep
+`ReadOptions::default()` selects all event kinds, including `Event::Content`.
+Claude thinking and image blocks can therefore be present in `Content.data`
+even when `Message.text` is empty. Inline media data and signatures are retained;
+external media references are not fetched. For a text-only export, select
+`EventKinds::MESSAGE` and write only the message fields you intend to share.
+See the [synthetic content and tool-result tests](../tests/complete_content.rs).
+
+Typed events do not reconstruct the original bytes. For an archive that needs
+every byte, use `read_raw_file` / `read_raw_from`: these keep
 record bytes, delimiters, and offsets without JSON or UTF-8 validation.
 The archive still owns hashing, incomplete-record handling, and commit policy.
 
