@@ -110,7 +110,8 @@ fn media_boundary_does_not_duplicate_a_fully_retained_caption() {
         .map(|v| v.to_string())
         .join("\n");
         let result =
-            import_session_from(Agent::KimiCli, Cursor::new(data), &ReadOptions::default()).unwrap();
+            import_session_from(Agent::KimiCli, Cursor::new(data), &ReadOptions::default())
+                .unwrap();
         assert!(result.summary.is_supported());
         let messages: Vec<_> = result
             .events
