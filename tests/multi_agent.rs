@@ -1473,12 +1473,20 @@ fn warp_native_tasks_keep_all_message_kinds_and_error_contract() {
         ),
     ]);
     let answer = pb_join(&[(1, b"a".to_vec()), (3, pb_bytes(1, "答".as_bytes()))]);
+    let shell_result = |id: &str, outcome| {
+        let shell = pb_bytes(outcome, &[]);
+        let result = pb_join(&[(1, id.as_bytes().to_vec()), (2, shell)]);
+        pb_join(&[(1, id.as_bytes().to_vec()), (5, result)])
+    };
     let task = pb_join(&[
         (1, b"task".to_vec()),
         (5, user),
         (5, tool),
         (5, output),
         (5, answer),
+        (5, shell_result("denied", 6)),
+        (5, shell_result("busy", 7)),
+        (5, shell_result("finished", 5)),
         (
             5,
             pb_join(&[
@@ -1499,6 +1507,22 @@ fn warp_native_tasks_keep_all_message_kinds_and_error_contract() {
     assert_eq!(tools(&result), vec!["runShellCommand"]);
     assert!(result.events.iter().any(|e|matches!(&e.value,Event::Content(c) if c.kind=="agentReasoning" && c.data["reasoning"]=="Warp 思考")));
     assert!(result.events.iter().any(|e|matches!(&e.value,Event::ToolResult(r) if r.call_id.as_deref()==Some("c")&&r.output.as_ref().unwrap()["server"]["serializedResult"]=="result")));
+    for (id, field, failed) in [
+        ("denied", "permissionDenied", true),
+        ("busy", "terminalBusy", true),
+        ("finished", "commandFinished", false),
+    ] {
+        let tool = result.events.iter().find_map(|e| match &e.value {
+            Event::ToolResult(r) if r.call_id.as_deref() == Some(id) => Some(r),
+            _ => None,
+        });
+        let tool = tool.unwrap();
+        assert_eq!(tool.is_error, Some(failed));
+        assert_eq!(
+            tool.output.as_ref().unwrap()["runShellCommand"][field],
+            json!({})
+        );
+    }
     assert!(import_database(Agent::Warp, &path, "missing", &ReadOptions::default()).is_err());
     assert!(
         import_database(
