@@ -32,7 +32,34 @@ pub(crate) fn cursor_cli_prompt(mut native: Value, p: &mut Parsed) -> Result<(),
             }
         }
     }
-    if !prose.is_empty() {
+    if prose.is_empty() {
+        // Tool-only checkpoints have no prose message, but may still have
+        // top-level tool calls and reasoning. Keep the shared tail slot layout.
+        if !(p.wants(EventKinds::CONTENT) || p.wants(EventKinds::TOOL_CALL))
+            || native
+                .get("role")
+                .and_then(Value::as_str)
+                .and_then(Role::parse)
+                .is_none()
+        {
+            return Ok(());
+        }
+        // There is no message to validate. Only the shared trailing fields
+        // (slots >= 3) are relevant; never emit a synthetic empty message.
+        if let Some(fields) = native.as_object_mut() {
+            for key in ["isMeta", "is_meta", "isSidechain"] {
+                fields.remove(key);
+            }
+        }
+        let start = p.events.len();
+        api_message(&native, p)?;
+        p.events
+            .extract_if(start.., |(slot, _)| *slot < 3)
+            .for_each(drop);
+        for (slot, _) in &mut p.events[start..] {
+            *slot += block_count;
+        }
+    } else {
         native["content"] = Value::Array(prose);
         let start = p.events.len();
         api_message(&native, p)?;
@@ -90,4 +117,49 @@ fn prompt_tool_result(block: &Value, slot: usize, p: &mut Parsed) -> Result<(), 
         }
     }
     result(id, output, error, slot, p)
+}
+
+#[cfg(test)]
+mod tool_only_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn tool_only_checkpoint_preserves_selected_trailing_events_without_blank_prose() {
+        let native = json!({
+            "role": "assistant",
+            "content": [{"type": "tool-call", "toolCallId": "inline", "toolName": "read"}],
+            "tool_calls": [{"id": "tail", "function": {"name": "list"}}],
+            "reasoning_content": "summary",
+            "isMeta": "not a message flag"
+        });
+        for (include, expected) in [
+            (
+                EventKinds::ALL,
+                vec![(3, "inline"), (4, "tail"), (6, "summary")],
+            ),
+            (EventKinds::CONTENT, vec![(6, "summary")]),
+            (EventKinds::TOOL_CALL, vec![(3, "inline"), (4, "tail")]),
+            (EventKinds::MESSAGE, vec![]),
+        ] {
+            let mut parsed = Parsed {
+                include,
+                ..Default::default()
+            };
+            cursor_cli_prompt(native.clone(), &mut parsed).unwrap();
+            let events: Vec<_> = parsed
+                .events
+                .iter()
+                .map(|(slot, event)| {
+                    let value = match event {
+                        Event::ToolCall(call) => call.id.as_deref().unwrap(),
+                        Event::Content(content) => content.data.as_str().unwrap(),
+                        _ => panic!("unexpected event"),
+                    };
+                    (*slot, value)
+                })
+                .collect();
+            assert_eq!(events, expected);
+        }
+    }
 }
