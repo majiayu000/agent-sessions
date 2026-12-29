@@ -138,7 +138,7 @@ pub fn list_database_sessions(
         }
     } else {
         let mut statement = conn
-            .prepare("SELECT key FROM cursorDiskKV WHERE key LIKE 'composerData:%' ORDER BY key")
+            .prepare("SELECT key FROM cursorDiskKV WHERE key GLOB 'composerData:*' ORDER BY key")
             .map_err(ReadError::Database)?;
         let rows = statement
             .query_map([], |r| r.get::<_, String>(0))
