@@ -43,16 +43,17 @@ pub(super) fn import(
                 record_id: string(&v, "id"),
                 ..Default::default()
             };
-            let mut message = v.clone();
-            message["role"] = Value::String(if v["type"] == "tool_result" {
-                "tool".into()
-            } else {
-                required(&v, "type")?.into()
-            });
             if v["type"] == "reasoning" {
                 adapters::native_content(Some(Role::Assistant), "reasoning", &v, 1, &mut p);
             } else {
-                adapters::api_message(&message, &mut p)?;
+                // The decoded row is owned. Normalize the role in place instead
+                // of cloning the entire message and its content or metadata.
+                v["role"] = Value::String(if v["type"] == "tool_result" {
+                    "tool".into()
+                } else {
+                    required(&v, "type")?.into()
+                });
+                adapters::api_message(&v, &mut p)?;
             }
             if let Some(model) = string(&v, "model_id") {
                 chat_state.model = Some(model.clone());
