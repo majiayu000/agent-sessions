@@ -115,9 +115,13 @@ pub(super) fn import(
                         p.unknown.push("warp:tool-variant".into());
                     }
                 } else if let Some(output) = m.get("toolCallResult") {
-                    let error = output
-                        .as_object()
-                        .map(|v| v.values().any(|v| v.get("error").is_some()));
+                    let error = output.as_object().map(|fields| {
+                        fields.values().any(|v| v.get("error").is_some())
+                            || fields.get("runShellCommand").is_some_and(|shell| {
+                                shell.get("permissionDenied").is_some()
+                                    || shell.get("terminalBusy").is_some()
+                            })
+                    });
                     adapters::result(string(output, "toolCallId"), output, error, 3, &mut p)?;
                 } else if let Some(received) = m
                     .get("messagesReceivedFromAgents")
