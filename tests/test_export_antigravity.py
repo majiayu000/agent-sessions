@@ -122,6 +122,14 @@ class ExportPublicationTests(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o600)
             self.assertEqual(list(output.parent.iterdir()), [output])
 
+    def test_existing_output_is_rejected_before_native_discovery(self):
+        # SOURCE already exists. Do not load a trajectory merely to reject its destination.
+        with patch.object(exporter, "export", side_effect=RuntimeError("native app offline")) as request, \
+             patch.object(sys, "argv", [str(SOURCE), "fixture", str(SOURCE)]):
+            with self.assertRaises(FileExistsError):
+                exporter.main()
+        request.assert_not_called()
+
     def test_existing_output_is_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "export.json"

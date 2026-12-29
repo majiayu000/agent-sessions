@@ -97,13 +97,13 @@ def export(conversation_id):
 def main():
     if len(sys.argv) != 3:
         raise ValueError("usage: export_antigravity.py CONVERSATION_ID OUTPUT.trajectory.json")
-    result = export(sys.argv[1])
     output = Path(sys.argv[2])
-    data = json.dumps(result, ensure_ascii=False).encode()
-    # Avoid staging a potentially large export when the path is already taken.
+    # A taken path must fail before native discovery, loading, or serialization.
     # link() below still enforces no replacement if another writer wins the race.
     if os.path.lexists(output):
         raise FileExistsError(output)
+    result = export(sys.argv[1])
+    data = json.dumps(result, ensure_ascii=False).encode()
     fd, staging = tempfile.mkstemp(prefix=".antigravity-export-", dir=output.parent)
     try:
         with os.fdopen(fd, "wb") as file:
