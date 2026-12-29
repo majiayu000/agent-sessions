@@ -13,15 +13,26 @@ scripts only parse local text and write to stdout.
    values) so older stores still decode, and aborts if a number is reused with a
    different definition or a field or enum value keeps its name but changes number.
 
+From the repository checkout, adjust `INC` and `BUNDLE` for your installation. The predecessor commit must be available in the clone. The output is built in a fresh scratch directory and reported only after all steps succeed.
+
 ```sh
-INC=/opt/homebrew/include          # directory holding google/protobuf/descriptor.proto
-OLD=src/import/protocols/cursor-agent-2026.10.01.pb   # previous descriptor (from git history)
-BUNDLE=~/.local/share/cursor-agent/versions/2026.10.22-27dcf5f
-protoc -I$INC --decode=google.protobuf.FileDescriptorSet google/protobuf/descriptor.proto < $OLD > old.txt
-python3 -I scripts/cursor-agent-descriptor/gen_descriptor.py "$BUNDLE" old.txt > new.txt
-python3 -I scripts/cursor-agent-descriptor/merge.py old.txt new.txt > merged.txt
-protoc -I$INC --encode=google.protobuf.FileDescriptorSet google/protobuf/descriptor.proto < merged.txt > cursor-agent-NEW.pb
+(
+  set -eu
+  repo=$(git rev-parse --show-toplevel)
+  INC=/opt/homebrew/include          # contains google/protobuf/descriptor.proto
+  BUNDLE="$HOME/.local/share/cursor-agent/versions/2026.10.22-27dcf5f"
+  work=$(mktemp -d)
+  cd "$work"
+  git -C "$repo" show b2dc5254efc7f0ffdbcb3ec36f863d470a73d511:src/import/protocols/cursor-agent-2026.10.01.pb > previous.pb
+  protoc -I"$INC" --decode=google.protobuf.FileDescriptorSet google/protobuf/descriptor.proto < previous.pb > old.txt
+  python3 -I "$repo/scripts/cursor-agent-descriptor/gen_descriptor.py" "$BUNDLE" old.txt > new.txt
+  python3 -I "$repo/scripts/cursor-agent-descriptor/merge.py" old.txt new.txt > merged.txt
+  protoc -I"$INC" --encode=google.protobuf.FileDescriptorSet google/protobuf/descriptor.proto < merged.txt > candidate.tmp
+  test -s candidate.tmp
+  mv candidate.tmp cursor-agent-NEW.pb
+  printf 'Rebuilt descriptor: %s/cursor-agent-NEW.pb\n' "$work"
+)
 ```
 
-Run from a scratch directory; for 2026.10.22-27dcf5f with libprotoc 35.1 the
+For 2026.10.22-27dcf5f with libprotoc 35.1 the
 output is byte-identical to the committed file (SHA-1 `16f083a2…`).
