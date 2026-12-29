@@ -114,6 +114,8 @@ memory. The file limit is not a process-memory limit.
 Generate identical public synthetic inputs (no real conversation data):
 
 ```sh
+(
+set -e
 python3 - <<'PY'
 import json
 message = 'x' * 4096
@@ -129,6 +131,7 @@ PY
 CARGO_BUILD_JOBS=2 cargo +1.95.0 build --locked --release --example inspect_session
 /usr/bin/time -l target/release/examples/inspect_session pi pi-large.jsonl
 /usr/bin/time -l target/release/examples/inspect_session cline cline-large.json
+)
 ```
 
 Run each measurement three times, then repeat in a separate checkout at
