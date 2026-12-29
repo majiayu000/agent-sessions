@@ -116,6 +116,18 @@ fn message_text(message: &Value) -> &Value {
     }
 }
 
+// Protobuf JSON encodes the optional uint64 millisecond timestamp as text.
+fn started_at(message: &Value) -> Result<Option<jiff::Timestamp>, LineErrorKind> {
+    adapters::millis(
+        message
+            .get("startedAtMs")
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse::<i64>().ok())
+            .map(Value::from)
+            .as_ref(),
+    )
+}
+
 pub(super) fn import(
     conn: &Connection,
     id: &str,
@@ -226,6 +238,7 @@ pub(super) fn import(
                 ..Default::default()
             };
             if p.wants(EventKinds::MESSAGE) || p.wants(EventKinds::CONTENT) {
+                p.at = started_at(&user)?;
                 adapters::message(Role::User, message_text(&user), &user, &mut p)?;
             }
             adapters::native_content(Some(Role::User), "userMessage", &user, 3, &mut p);
@@ -247,13 +260,7 @@ pub(super) fn import(
                     ..Default::default()
                 };
                 if let Some(m) = step.get("assistantMessage") {
-                    p.at = adapters::millis(
-                        m.get("startedAtMs")
-                            .and_then(Value::as_str)
-                            .and_then(|s| s.parse::<i64>().ok())
-                            .map(Value::from)
-                            .as_ref(),
-                    )?;
+                    p.at = started_at(m)?;
                     if p.wants(EventKinds::MESSAGE) || p.wants(EventKinds::CONTENT) {
                         adapters::message(Role::Assistant, message_text(m), m, &mut p)?;
                     }
