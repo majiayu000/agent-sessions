@@ -43,6 +43,25 @@ fn grokbot_discovery_keeps_only_valid_utf8_transcript_replica_keys() {
             rejected.push(name);
         }
     }
+    // 25 input bytes end exactly on an eight-symbol boundary. One, three
+    // or six more symbols can never encode a whole number of bytes.
+    let aligned = base32(b"head.transcript.replicas.");
+    assert_eq!(aligned.len() % 8, 0);
+    for tail in ["A", "AAA", "AAAAAA"] {
+        rejected.push(format!("{aligned}{tail}.blob"));
+    }
+    // Each partial final group permits only zero fill bits. Flip the least
+    // significant bit without changing any decoded bytes.
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    for n in 1..=4 {
+        let key = format!("head.transcript.replicas.{}", "x".repeat(n));
+        let mut alias = base32(key.as_bytes());
+        accepted.push(format!("{alias}.blob"));
+        let last = alias.pop().unwrap() as u8;
+        let i = alphabet.iter().position(|&b| b == last).unwrap();
+        alias.push(char::from(alphabet[i ^ 1]));
+        rejected.push(format!("{alias}.blob"));
+    }
     let max_key = format!("{}.transcript.replicas.", "é".repeat(67));
     accepted.push(format!(
         "{}.blob",
