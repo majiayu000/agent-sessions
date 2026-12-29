@@ -871,3 +871,42 @@ fn zed_native_tool_input_matches_sdk_raw_json_and_tagged_input_contract() {
         );
     }
 }
+
+#[test]
+fn claude_content_ignores_flags_owned_by_message_projection() {
+    let image = json!({"type":"image","source":{"type":"url","url":"fixture"}});
+    for (nested, key, expected) in [
+        (false, "isMeta", "isMeta"),
+        (false, "is_meta", "isMeta"),
+        (true, "isMeta", "isMeta"),
+        (true, "is_meta", "isMeta"),
+        (false, "isSidechain", "isSidechain"),
+    ] {
+        let mut row = json!({"type":"assistant","message":{"content":[image]}});
+        if nested {
+            row["message"][key] = json!(7);
+        } else {
+            row[key] = json!(7);
+        }
+        let data = row.to_string();
+        for include in [EventKinds::CONTENT, EventKinds::MESSAGE, EventKinds::ALL] {
+            let opts = ReadOptions {
+                include,
+                ..Default::default()
+            };
+            let mut reader = read_from(Agent::ClaudeCode, data.as_bytes(), &opts).unwrap();
+            let first = reader.next().unwrap();
+            if include == EventKinds::CONTENT {
+                let event = first.unwrap();
+                assert!(matches!(event.value, Event::Content(c) if c.data == image));
+                assert_eq!(event.location.event_index, 3);
+                assert!(reader.next().is_none());
+                assert!(reader.finish().is_complete());
+            } else {
+                assert!(matches!(first, Err(StreamError::Line {
+                    kind: LineErrorKind::InvalidField(field), ..
+                }) if field == expected));
+            }
+        }
+    }
+}

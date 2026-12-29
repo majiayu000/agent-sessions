@@ -459,9 +459,17 @@ pub(super) fn document(
     }
     if agent == Agent::Zed
         && opts.include.contains(EventKinds::USAGE)
-        && let Some(usage) = v.get("request_token_usage").and_then(Value::as_object)
+        && let Some(usage) = v
+            .get("request_token_usage")
+            .filter(|value| !value.is_null())
     {
+        let usage = usage
+            .as_object()
+            .ok_or_else(|| LineErrorKind::InvalidField("request_token_usage".into()))?;
         for (id, counts) in usage {
+            if !counts.is_object() {
+                return Err(LineErrorKind::InvalidField("request_token_usage entry".into()).into());
+            }
             let mut p = Parsed {
                 include: opts.include,
                 ..Default::default()

@@ -13,6 +13,9 @@ pub(super) fn project_tools<'a>(
         let s = b
             .get("state")
             .ok_or(LineErrorKind::MissingField("tool.state"))?;
+        if !s.is_object() {
+            return Err(LineErrorKind::InvalidField("tool.state".into()));
+        }
         if p.wants(EventKinds::TOOL_CALL) {
             call(
                 string(b, "callID"),

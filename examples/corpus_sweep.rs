@@ -45,6 +45,7 @@ fn agent(name: &str) -> Option<Agent> {
         "cursor-cli" => Agent::CursorCli,
         "zed" => Agent::Zed,
         "warp" => Agent::Warp,
+        "antigravity" => Agent::Antigravity,
         "crush" => Agent::Crush,
         "openhands" => Agent::OpenHands,
         _ => return None,
@@ -221,4 +222,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }))?
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selects_antigravity_exports() {
+        assert_eq!(agent("antigravity"), Some(Agent::Antigravity));
+        assert_eq!(agent("unknown-agent"), None);
+    }
 }

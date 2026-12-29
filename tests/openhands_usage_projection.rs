@@ -14,7 +14,7 @@ fn snapshot(prompt_tokens: Value) -> tempfile::TempDir {
     )
     .unwrap();
     std::fs::write(
-        dir.path().join("events/event-00000-msg.json"),
+        dir.path().join("events/event-00000-00000000.json"),
         json!({"kind":"MessageEvent","id":"msg","llm_message":{
             "role":"user","content":[{"type":"text","text":"hello"}]
         }})
@@ -74,8 +74,8 @@ fn unselected_cached_message_and_thought_leave_tool_and_usage_provenance_intact(
     let action = json!({"kind":"ActionEvent","id":"action","llm_response_id":"a",
         "thought":content,"tool_call":{"id":"call","name":"mock","arguments":{"page":1}}});
     for (file, row) in [
-        ("event-00001-cached.json", &message),
-        ("event-00002-action.json", &action),
+        ("event-00001-00000001.json", &message),
+        ("event-00002-00000002.json", &action),
     ] {
         std::fs::write(dir.path().join("events").join(file), row.to_string()).unwrap();
     }
@@ -130,7 +130,7 @@ fn unselected_cached_payload_does_not_validate_its_text_but_selected_projection_
             json!({"kind":kind,"id":"bad","thought":body,"tool_name":"mock"})
         };
         std::fs::write(
-            dir.path().join("events/event-00001-bad.json"),
+            dir.path().join("events/event-00001-00000001.json"),
             event.to_string(),
         )
         .unwrap();

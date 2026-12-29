@@ -125,6 +125,9 @@ pub(super) fn import(
             parts.push((part, part_path));
         }
         parts.sort_by(|a, b| a.0["id"].as_str().cmp(&b.0["id"].as_str()));
+        if parts.windows(2).any(|w| w[0].0["id"] == w[1].0["id"]) {
+            return Err(invalid("duplicate OpenCode part id"));
+        }
         let parts: Vec<_> = parts
             .into_iter()
             .map(|(part, part_path)| {
@@ -142,6 +145,9 @@ pub(super) fn import(
         ));
     }
     messages.sort_by(|a, b| a.0.cmp(&b.0));
+    if messages.windows(2).any(|w| w[0].0 == w[1].0) {
+        return Err(invalid("duplicate OpenCode message id"));
+    }
     for (_, row, sources) in messages {
         parse_record(
             Agent::OpenCode,

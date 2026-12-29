@@ -299,7 +299,13 @@ fn api_tools(content: &Value, p: &mut Parsed, format: ApiFormat) -> Result<(), L
     for (i, b) in blocks.iter().enumerate() {
         match b.get("type").and_then(Value::as_str) {
             Some("tool_use" | "server_tool_use" | "toolCall") if p.wants(EventKinds::TOOL_CALL) => {
-                call(
+                let kind = if b["type"] == "server_tool_use" {
+                    ToolCallKind::Server
+                } else {
+                    ToolCallKind::Function
+                };
+                tool_events::call_with_kind(
+                    kind,
                     string(b, "id"),
                     required(b, "name")?,
                     b.get("input").or_else(|| b.get("arguments")),

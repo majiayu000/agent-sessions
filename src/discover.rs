@@ -316,7 +316,11 @@ fn grokbot_transcript_name(path: &Path) -> bool {
             bits &= (1 << count) - 1;
         }
     }
-    std::str::from_utf8(&bytes[..filled]).is_ok_and(|v| v.contains(".transcript.replicas."))
+    // A canonical unpadded key leaves at most four zero fill bits.
+    // Other tails cannot have been produced by encoding whole bytes.
+    count < 5
+        && bits == 0
+        && std::str::from_utf8(&bytes[..filled]).is_ok_and(|v| v.contains(".transcript.replicas."))
 }
 
 #[cfg(test)]

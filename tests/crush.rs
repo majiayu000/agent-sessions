@@ -193,3 +193,33 @@ fn crush_uses_the_utf8_byte_budget_for_text_and_blob_parts() {
         Err(ImportError::Read(ReadError::Format(LineErrorKind::TooLong)))
     ));
 }
+
+#[test]
+fn crush_skips_excluded_tool_call_payloads() {
+    let parts = json!([
+        {"type":"text","data":{"text":"kept"}},
+        {"type":"tool_call","data":{"id":"pending"}}
+    ]);
+    let (_dir, path) = db(&[("m", "assistant", parts, None, 1, 0)]);
+    let options = ReadOptions {
+        include: EventKinds::MESSAGE,
+        ..Default::default()
+    };
+    let imported = import_database(Agent::Crush, &path, "s", &options).unwrap();
+    assert!(imported.summary.is_supported());
+    assert_eq!(imported.events.len(), 1);
+    assert!(matches!(&imported.events[0].value, Event::Message(m) if m.text == "kept"));
+
+    for include in [EventKinds::TOOL_CALL, EventKinds::ALL] {
+        let options = ReadOptions {
+            include,
+            ..Default::default()
+        };
+        assert!(matches!(
+            import_database(Agent::Crush, &path, "s", &options),
+            Err(ImportError::Read(ReadError::Format(
+                LineErrorKind::MissingField("name")
+            )))
+        ));
+    }
+}

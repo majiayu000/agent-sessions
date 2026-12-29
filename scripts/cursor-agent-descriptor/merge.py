@@ -126,6 +126,11 @@ def merge_message(old, new, path):
         # A retained message may now contain only its name. In that case,
         # restore the first legacy field after the name instead of a missing field.
         last = max(i for i, (k, _) in enumerate(new) if k in ("name", "field"))
+        # Protobuf requires fields belonging to the same oneof to be consecutive.
+        group = get(f, "oneof_index")
+        if group is not None:
+            last = max((i for i, (k, v) in enumerate(new)
+                        if k == "field" and get(v, "oneof_index") == group), default=last)
         new.insert(last + 1, ("field", f))
         added.append("field %s.%s" % (path, get(f, "name")))
     if len(new_oneofs) > original_oneof_count:

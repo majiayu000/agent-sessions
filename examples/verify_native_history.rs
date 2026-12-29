@@ -112,7 +112,7 @@ fn verify_import(agent: Agent, bytes: &[u8], result: &SessionImport) -> Result<(
     for (index, line) in bytes.split_inclusive(|b| *b == b'\n').enumerate() {
         let loc = json!([index, index + 1, start, start + line.len()]);
         start += line.len();
-        if line.iter().all(u8::is_ascii_whitespace) {
+        if std::str::from_utf8(line).is_ok_and(|text| text.trim().is_empty()) {
             continue;
         }
         let v: Value = serde_json::from_slice(line).map_err(|_| "invalid source JSON")?;
@@ -459,6 +459,27 @@ mod tests {
         ];
         for (agent, records) in fixtures {
             verify(agent, history(&records).as_bytes()).unwrap();
+        }
+    }
+
+    #[test]
+    fn unicode_only_gaps_preserve_physical_offsets() {
+        let gap = "\u{00a0}\u{2003}\u{3000}\r\n";
+        for (agent, row) in [
+            (
+                Agent::ClaudeCode,
+                json!({"type":"user","message":{"content":"fixture"}}),
+            ),
+            (
+                Agent::Codex,
+                json!({"type":"response_item","payload":{"type":"message","role":"user","content":"fixture"}}),
+            ),
+        ] {
+            let bytes = format!("{gap}{row}\r\n{gap}");
+            verify(agent, bytes.as_bytes()).unwrap();
+            // Whitespace inside a nonblank line does not relax JSON syntax.
+            let malformed = format!("\u{3000}{row}\n");
+            assert!(verify(agent, malformed.as_bytes()).is_err());
         }
     }
 

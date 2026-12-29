@@ -7,6 +7,9 @@ pub(super) fn workbuddy(v: &Value, state: &mut State, p: &mut Parsed) -> Result<
         .and_then(Value::as_str)
         .filter(|id| !id.trim().is_empty() && state.session_id.as_deref() != Some(*id))
     {
+        if state.session_id.is_some() {
+            state.model = None;
+        }
         state.session_id = Some(id.into());
     }
     if let Some(model) = v

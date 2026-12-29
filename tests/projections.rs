@@ -180,6 +180,27 @@ fn transcript_preserves_legacy_and_role_specific_text_and_metadata() {
 }
 
 #[test]
+fn pi_transcript_uses_the_same_message_timestamp_as_the_stream() {
+    for (outer, inner) in [
+        (json!("1970-01-01T00:00:02Z"), json!(1000)),
+        (json!("1970-01-01T00:00:02Z"), json!("invalid")),
+        (json!(null), json!(1000)),
+    ] {
+        let row = json!({"type":"message","timestamp":outer,
+            "message":{"role":"user","content":"hello","timestamp":inner}});
+        let data = row.to_string();
+        let mut stream = read_from(Agent::Pi, Cursor::new(data), &ReadOptions::default()).unwrap();
+        let expected = stream.next().unwrap().unwrap();
+        let Event::Message(expected_message) = expected.value else {
+            panic!("expected a Pi message");
+        };
+        let projected = project_transcript(Agent::Pi, &row);
+        assert_eq!(projected.message, Some(expected_message));
+        assert_eq!(projected.at, expected.at);
+    }
+}
+
+#[test]
 fn timestamp_projection_retains_offsets_and_floors_pre_epoch_seconds() {
     let row = json!({"type":"session_meta","timestamp":"1970-01-01T00:59:59.125+01:00"});
     assert_eq!(tolerant_timestamp_epoch(&row), Some(-1));
