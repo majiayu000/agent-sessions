@@ -111,6 +111,35 @@ class MergeDescriptorTests(unittest.TestCase):
         self.assertIn("field conflict fixture.Record 1", merged.stderr)
         self.assertEqual(merged.stdout, "")
 
+    def test_optional_group_spelling_can_change_when_real_group_is_added_or_removed(self):
+        old = (field("key", 1, oneof_index=0, optional=True)
+               + 'oneof_decl {\nname: "_key"\n}\n')
+        both = (field("key", 1, oneof_index=1, optional=True)
+                + field("branch", 2, oneof_index=0)
+                + 'oneof_decl {\nname: "_key"\n}\noneof_decl {\nname: "X_key"\n}\n')
+        expected = self.merge(both, both)
+        self.assertEqual(expected.returncode, 0, expected.stderr)
+        for before, after in ((old, both), (both, old)):
+            with self.subTest(real_group_added=after == both):
+                result = self.merge(before, after)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected.stdout)
+
+    def test_removed_optional_is_not_restored_into_a_real_oneof_with_its_old_name(self):
+        old = (field("key", 1, oneof_index=0, optional=True)
+               + 'oneof_decl {\nname: "_key"\n}\n')
+        new = field("branch", 2, oneof_index=0) + 'oneof_decl {\nname: "_key"\n}\n'
+        for before, after in ((old, new), (new, old)):
+            with self.subTest(optional_restored=before == old):
+                result = self.merge(before, after)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                groups = re.findall(r'    oneof_decl \{\n      name: "([^"]+)"\n    \}', result.stdout)
+                self.assertEqual(groups, ["_key", "X_key"])
+                fields = re.findall(r'    field \{\n      name: "([^"]+)"\n[^}]*?oneof_index: (\d+)',
+                                    result.stdout)
+                self.assertEqual({name: groups[int(i)] for name, i in fields},
+                                 {"branch": "_key", "key": "X_key"})
+
     def test_reordering_declarations_with_stable_membership_succeeds(self):
         reordered = choices("left", ("right", "left"))
         merged = self.merge(choices("left"), reordered)
