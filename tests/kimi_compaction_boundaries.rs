@@ -97,3 +97,30 @@ fn compaction_preserves_multiple_prompt_rows_and_sources() {
         assert_eq!(messages.last().unwrap().1, "summary");
     }
 }
+
+#[test]
+fn media_boundary_does_not_duplicate_a_fully_retained_caption() {
+    for caption in ["", "caption", "中🙂"] {
+        let mut parts = vec![json!({"type":"image_url","image_url":{"url":"fixture"}}); 11];
+        parts.push(json!({"type":"text","text":caption}));
+        let data = [
+            json!({"type":"context.append_message","time":1000,"message":{"id":"u","role":"user","content":parts}}),
+            json!({"type":"context.apply_compaction","summary":"summary","compactedCount":1,"keptUserMessageCount":1}),
+        ]
+        .map(|v| v.to_string())
+        .join("\n");
+        let result =
+            import_session_from(Agent::KimiCli, Cursor::new(data), &ReadOptions::default())
+                .unwrap();
+        assert!(result.summary.is_supported());
+        let messages: Vec<_> = result
+            .events
+            .iter()
+            .filter_map(|e| match &e.value {
+                Event::Message(m) => Some((e.message_id.as_deref(), m.text.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(messages, [(Some("u"), caption), (None, "summary")]);
+    }
+}

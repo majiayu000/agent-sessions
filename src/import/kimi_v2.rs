@@ -146,7 +146,10 @@ fn compact_users(mut rows: Vec<MessageRow>) -> Vec<MessageRow> {
         } else {
             let text = text_of(&r.message);
             let suffix = truncate(&text, remaining, true);
-            rows.push(replace_text(&r, text[..text.len() - suffix.len()].into()));
+            let prefix = &text[..text.len() - suffix.len()];
+            if !prefix.is_empty() {
+                rows.push(replace_text(&r, prefix.into()));
+            }
             tail.push(replace_text(&r, suffix));
             break;
         }
