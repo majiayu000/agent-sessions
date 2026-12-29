@@ -570,3 +570,61 @@ fn cursor_cli_checkpoint_valid_projection_matches_full_events() {
         assert_eq!(filtered.events, expected);
     }
 }
+
+#[test]
+fn cursor_cli_user_start_time_is_preserved_on_selected_events() {
+    // started_at_ms is optional uint64 field 25 on UserMessage; field 2 on AssistantMessage.
+    for time in [Some(1_700_000_000_123_u64), Some(0), None] {
+        let dir = tempfile::tempdir().unwrap();
+        let timed = |field: u64, text: &[u8]| {
+            let mut body = pb_bytes(1, text);
+            if let Some(ms) = time {
+                body.extend(pb_varint(field << 3));
+                body.extend(pb_varint(ms));
+            }
+            body
+        };
+        let turn = pb_bytes(1, &[pb_bytes(1, &[2]), pb_bytes(2, &[3])].concat());
+        let path = cursor_cli_store(
+            dir.path(),
+            "00",
+            &[
+                (0, pb_bytes(8, &[1])),
+                (1, turn),
+                (2, timed(25, b"question")),
+                (3, pb_bytes(1, &timed(2, b"reply"))),
+            ],
+        );
+        for include in [EventKinds::ALL, EventKinds::MESSAGE, EventKinds::CONTENT] {
+            let opts = ReadOptions {
+                include,
+                ..ReadOptions::default()
+            };
+            let imported = import_database(Agent::CursorCli, &path, "s", &opts).unwrap();
+            assert!(imported.summary.is_supported());
+            let actual: Vec<_> = imported
+                .events
+                .iter()
+                .filter_map(|e| {
+                    let kind = match &e.value {
+                        Event::Message(m) if m.role == Role::User => "user",
+                        Event::Message(m) if m.role == Role::Assistant => "assistant",
+                        Event::Content(c) if c.kind == "userMessage" => "native",
+                        _ => return None,
+                    };
+                    Some((kind, e.at.map(|t| t.as_millisecond())))
+                })
+                .collect();
+            let expected: Vec<_> = [
+                ("user", EventKinds::MESSAGE),
+                ("native", EventKinds::CONTENT),
+                ("assistant", EventKinds::MESSAGE),
+            ]
+            .into_iter()
+            .filter(|(_, kind)| include.contains(*kind))
+            .map(|(kind, _)| (kind, time.map(|ms| ms as i64)))
+            .collect();
+            assert_eq!(actual, expected);
+        }
+    }
+}
