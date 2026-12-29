@@ -127,6 +127,35 @@ fn selected_call_and_common_state_remain_validated() {
 }
 
 #[test]
+fn malformed_common_tool_state_is_rejected_only_when_tools_are_selected() {
+    for state in [
+        json!(null),
+        json!(false),
+        json!(3),
+        json!("pending"),
+        json!([]),
+    ] {
+        let mut malformed = part("completed", true);
+        malformed["state"] = state;
+        let parts = [malformed];
+        for include in [
+            EventKinds::TOOL_CALL,
+            EventKinds::TOOL_RESULT,
+            EventKinds::ALL,
+        ] {
+            assert!(matches!(
+                export(&parts, include),
+                Err(ImportError::Read(ReadError::Format(LineErrorKind::InvalidField(field))))
+                    if field == "tool.state"
+            ));
+        }
+        for include in [EventKinds::MESSAGE, EventKinds::USAGE] {
+            assert!(export(&parts, include).unwrap().summary.is_supported());
+        }
+    }
+}
+
+#[test]
 fn malformed_selected_result_parts_remain_strict_but_scalar_outputs_are_retained() {
     let mut result = part("completed", true);
     let expected = calls(export(&[result.clone()], EventKinds::ALL).unwrap());
