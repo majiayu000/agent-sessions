@@ -274,9 +274,17 @@ Kimi Code v2 的额外依据：[wire 类型](https://github.com/MoonshotAI/kimi-
 - Warp：[固定版本 Task.proto](https://github.com/warpdotdev/warp-proto-apis/blob/00cdd6726f28fb6b32a6712f0ca3264dbd0956a1/apis/multi_agent/v1/task.proto)。最初按本机源码 Cargo.toml 的 78a78f21 核对，发现真实记录中有新字段后更新到上面固定 revision；协议集由 protoc 编译；文件为 `src/import/protocols/warp-00cdd672.pb`。临时生成时将 edition 2023 换成同字段号/类型的 proto3 描述并删除 Go-only feature 注释，以适配 prost-reflect；未改变 wire field number / 类型。Go-only 与 edition-only feature 注释不包含正文数据。此版本的 native Rust 持久化代码对 task 使用 prost encode/decode。
 - Antigravity 2.19.1：实际调用本机原生语言服务，使用 LoadTrajectory / GetCascadeTrajectory 的完整返回值，逐项核对步骤结构和总数。[开源 RPC 客户端参考](https://github.com/mjacobs/agy-reader/blob/main/internal/daemon/client.go)；本机实测优先于参考项目的推断。提供的 macOS exporter 只连接回环服务、不发送新模型请求，去除内部请求头，0600 写入新文件；旧加密 pb、加密 db 的离线直接解密不在此 API 中。
 
+Antigravity 请指定尚不存在的输出文件。只有导出成功，才检查这次生成的轨迹；若目标已存在，导出器会报错并保留旧文件。
+
 ```sh
-python3 examples/export_antigravity.py CONVERSATION_ID /private/path/session.trajectory.json
-cargo run --locked --example inspect_session -- antigravity /private/path/session.trajectory.json
+trajectory='/private/path/session.trajectory.json'
+python3 examples/export_antigravity.py CONVERSATION_ID "$trajectory" &&
+  cargo run --locked --example inspect_session -- antigravity "$trajectory"
+```
+
+以下是独立的数据库读取示例：
+
+```sh
 cargo run --locked --example inspect_session -- cursor-cli /path/to/store.db AGENT_ID
 cargo run --locked --example inspect_session -- zcode /path/to/db.sqlite SESSION_ID
 cargo run --locked --example inspect_session -- zed /path/to/threads.db THREAD_ID
