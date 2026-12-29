@@ -33,26 +33,31 @@ pub(super) fn copilot(v: &Value, state: &mut State, p: &mut Parsed) -> Result<()
             }
         }
         "user.message" | "assistant.message" | "system.message" => {
-            let role = match kind {
-                "user.message" => Role::User,
-                "assistant.message" => Role::Assistant,
-                _ => Role::parse(required(d, "role")?)
-                    .ok_or_else(|| LineErrorKind::InvalidField("role".into()))?,
+            let role = if p.wants(EventKinds::MESSAGE) || p.wants(EventKinds::CONTENT) {
+                let role = match kind {
+                    "user.message" => Role::User,
+                    "assistant.message" => Role::Assistant,
+                    _ => Role::parse(required(d, "role")?)
+                        .ok_or_else(|| LineErrorKind::InvalidField("role".into()))?,
+                };
+                message(
+                    role,
+                    d.get("content")
+                        .ok_or(LineErrorKind::MissingField("content"))?,
+                    v,
+                    p,
+                )?;
+                if let Some((_, Event::Message(m))) = p
+                    .events
+                    .iter_mut()
+                    .find(|(_, e)| matches!(e, Event::Message(_)))
+                {
+                    m.is_sidechain = v.get("agentId").is_some_and(|v| !v.is_null());
+                }
+                Some(role)
+            } else {
+                None
             };
-            message(
-                role,
-                d.get("content")
-                    .ok_or(LineErrorKind::MissingField("content"))?,
-                v,
-                p,
-            )?;
-            if let Some((_, Event::Message(m))) = p
-                .events
-                .iter_mut()
-                .find(|(_, e)| matches!(e, Event::Message(_)))
-            {
-                m.is_sidechain = v.get("agentId").is_some_and(|v| !v.is_null());
-            }
             for key in ["attachments", "toolRequests"] {
                 if let Some(data) = d.get(key) {
                     let slot = p
@@ -63,7 +68,7 @@ pub(super) fn copilot(v: &Value, state: &mut State, p: &mut Parsed) -> Result<()
                         .unwrap_or(2)
                         .max(2)
                         + 1;
-                    native_content(Some(role), key, data, slot, p);
+                    native_content(role, key, data, slot, p);
                 }
             }
             // Tool requests are intent; execution_start is the canonical call record.
