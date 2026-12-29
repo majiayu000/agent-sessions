@@ -157,3 +157,47 @@ fn terminal_updates_retain_prior_payload_when_omitted_or_null() {
         assert_eq!(sources.len(), 2);
     }
 }
+
+#[test]
+fn in_progress_payload_survives_status_only_completion() {
+    fn row(id: &str, fields: Value) -> String {
+        let mut update = json!({"sessionUpdate":"tool_call_update","toolCallId":id});
+        update.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        json!({"method":"session/update","params":{"sessionId":"s","update":update}}).to_string()
+    }
+    let content = json!([{"type":"content","content":{"type":"text","text":"partial"}}]);
+    for (early, final_fields, expected, source_lines) in [
+        (json!({"content":content}), json!({"status":"completed"}), content.clone(), vec![2, 4]),
+        (json!({"rawOutput":"answer"}), json!({"status":"failed","rawOutput":null}), json!("answer"), vec![2, 4]),
+        (json!({"rawOutput":"answer"}), json!({"status":"completed","rawOutput":""}), json!(""), vec![4]),
+    ] {
+        let mut progress = early;
+        progress["status"] = json!("in_progress");
+        let journal = [
+            row("c", json!({"sessionUpdate":"tool_call","status":"pending","_meta":{"x.ai/tool":{"name":"test"}}})),
+            row("c", progress),
+            row("other", json!({"status":"in_progress","rawOutput":"unrelated"})),
+            row("c", final_fields.clone()),
+        ].join("\n");
+        let imported = import_session_from(
+            Agent::Grok,
+            journal.as_bytes(),
+            &ReadOptions { include: EventKinds::TOOL_RESULT, ..Default::default() },
+        ).unwrap();
+        assert!(imported.summary.is_supported(), "{:?}", imported.summary);
+        let found: Vec<_> = imported.events.iter().filter_map(|e| match &e.value {
+            Event::ToolResult(r) => Some((r, &e.sources)),
+            _ => None,
+        }).collect();
+        assert_eq!(found.len(), 1);
+        let (r, sources) = found[0];
+        assert_eq!(r.call_id.as_deref(), Some("c"));
+        assert_eq!(r.is_error, Some(final_fields["status"] == "failed"));
+        assert_eq!(r.output.as_ref(), Some(&expected));
+        let lines: Vec<_> = sources.iter().map(|source| match source {
+            ImportSource::Record(loc) => loc.line_no,
+            _ => panic!("expected journal record provenance"),
+        }).collect();
+        assert_eq!(lines, source_lines);
+    }
+}

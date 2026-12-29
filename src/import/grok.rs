@@ -20,9 +20,11 @@ pub(super) fn import(
     let mut rows: Vec<Row> = Vec::new();
     let mut calls = HashMap::<String, usize>::new();
     let mut outputs = HashMap::<String, usize>::new();
+    // Last non-null pre-terminal value and physical record for each output field.
+    let mut pending = HashMap::<String, [Option<(usize, Value)>; 2]>::new();
     let mut format = None;
     let mut chat_state = State::default();
-    for record in records {
+    for (record_index, record) in records.iter().enumerate() {
         let Some(mut v) = decode_record(record, opts, result)? else {
             continue;
         };
@@ -113,37 +115,64 @@ pub(super) fn import(
                 _ => {}
             }
             row.sources.push(source.clone());
-            if matches!(
+            const FIELDS: [&str; 2] = ["rawOutput", "content"];
+            if !matches!(
                 update.get("status").and_then(Value::as_str),
                 Some("completed" | "failed")
             ) {
-                // A tool may already be terminal in its initial tool_call
-                // notification. Project that result through the same path as
-                // later updates, without duplicating its ToolCall event.
-                let mut terminal = update.clone();
-                terminal["sessionUpdate"] = Value::String("tool_call_update".into());
-                if let Some(index) = outputs.get(&id) {
-                    // ACP partial updates omit unchanged fields. Null also
-                    // leaves previously reported output/content unchanged.
-                    for key in ["rawOutput", "content"] {
-                        if terminal.get(key).is_none_or(Value::is_null)
-                            && let Some(previous) =
-                                rows[*index].update.get(key).filter(|v| !v.is_null())
-                        {
-                            terminal[key] = previous.clone();
+                if opts.include.contains(EventKinds::TOOL_RESULT) {
+                    for (slot, key) in FIELDS.into_iter().enumerate() {
+                        if let Some(value) = update.get(key).filter(|v| !v.is_null()) {
+                            pending.entry(id.clone()).or_default()[slot] =
+                                Some((record_index, value.clone()));
                         }
                     }
-                    rows[*index].native = v.clone();
-                    rows[*index].update = terminal;
-                    rows[*index].sources.push(source);
-                } else {
-                    outputs.insert(id, rows.len());
-                    rows.push(Row {
-                        native: v.clone(),
-                        update: terminal,
-                        sources: vec![source],
-                    });
                 }
+                continue;
+            }
+            // A tool may already be terminal in its initial tool_call
+            // notification. Project that result through the same path as
+            // later updates, without duplicating its ToolCall event.
+            let mut terminal = update.clone();
+            terminal["sessionUpdate"] = Value::String("tool_call_update".into());
+            let mut contributors = Vec::new();
+            if let Some(fields) = pending.remove(&id) {
+                for (key, previous) in FIELDS.into_iter().zip(fields) {
+                    if terminal.get(key).is_none_or(Value::is_null)
+                        && let Some((index, value)) = previous
+                    {
+                        terminal[key] = value;
+                        contributors.push(index);
+                    }
+                }
+            }
+            contributors.sort_unstable();
+            contributors.dedup();
+            let sources = contributors
+                .into_iter()
+                .map(|i| record_source(&records[i]))
+                .chain(std::iter::once(source));
+            if let Some(index) = outputs.get(&id) {
+                // ACP partial updates omit unchanged fields. Null also
+                // leaves previously reported output/content unchanged.
+                for key in ["rawOutput", "content"] {
+                    if terminal.get(key).is_none_or(Value::is_null)
+                        && let Some(previous) =
+                            rows[*index].update.get(key).filter(|v| !v.is_null())
+                    {
+                        terminal[key] = previous.clone();
+                    }
+                }
+                rows[*index].native = v.clone();
+                rows[*index].update = terminal;
+                rows[*index].sources.extend(sources);
+            } else {
+                outputs.insert(id, rows.len());
+                rows.push(Row {
+                    native: v.clone(),
+                    update: terminal,
+                    sources: sources.collect(),
+                });
             }
         } else {
             // The buffered envelope only supplies timestamps and record identity.
