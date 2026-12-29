@@ -1,12 +1,22 @@
 //! Shared parser for Anthropic-style client session envelopes.
 use super::*;
 
+pub(super) fn observe_session(v: &Value, state: &mut State) {
+    if let Some(id) = string(v, "sessionId").or_else(|| string(v, "session_id")) {
+        if matches!(&state.session_id, Some(previous) if previous != &id) {
+            state.model = None;
+        }
+        state.session_id = Some(id);
+    }
+}
+
 pub(super) fn anthropic_session(
     v: &Value,
     state: &mut State,
     p: &mut Parsed,
 ) -> Result<(), LineErrorKind> {
     let kind = required(v, "type")?;
+    observe_session(v, state);
     let role = match kind {
         "user" => Role::User,
         "assistant" => Role::Assistant,
@@ -21,9 +31,6 @@ pub(super) fn anthropic_message(
     state: &mut State,
     p: &mut Parsed,
 ) -> Result<(), LineErrorKind> {
-    if let Some(id) = string(v, "sessionId").or_else(|| string(v, "session_id")) {
-        state.session_id = Some(id);
-    }
     let m = v
         .get("message")
         .ok_or(LineErrorKind::MissingField("message"))?;

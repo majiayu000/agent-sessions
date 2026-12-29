@@ -1,5 +1,5 @@
 //! Qoder project/task JSONL: Claude-style messages plus Qoder SDK metadata entries.
-use super::anthropic::anthropic_message;
+use super::anthropic::{anthropic_message, observe_session};
 use super::*;
 
 pub(super) fn qoder(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind> {
@@ -9,9 +9,7 @@ pub(super) fn qoder(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), 
         .or_else(|| v.get("role"))
         .and_then(Value::as_str)
         .ok_or(LineErrorKind::MissingField("type or role"))?;
-    if let Some(id) = string(v, "sessionId") {
-        state.session_id = Some(id);
-    }
+    observe_session(v, state);
     match kind {
         "user" | "assistant" => {
             if !v.get("message").is_some_and(Value::is_object) {
