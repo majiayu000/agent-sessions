@@ -13,6 +13,10 @@ fn selective_decode_preserves_selected_events_and_native_metadata() {
         json!({"type":"token_usage_record","timestamp":"2026-01-01T00:00:00Z","payload":{"response_id":"r","usage":{"input_tokens":100}}}),
         json!({"type":"event_msg","payload":{"type":"token_count","info":null}}),
         json!({"type":"response_item","payload":{"type":"future"}}),
+        json!({"type":"session_meta","payload":{"history_mode":"future-mode"}}),
+        json!({"type":"session_meta","payload":{"history_mode":"paginated"}}),
+        json!({"type":"event_msg","payload":{"type":"item_completed","item":{"type":"Plan","id":"p","text":"unselected"}}}),
+        json!({"type":"event_msg","payload":{"type":"item_completed","item":{"type":"Extension","kind":"future.ext"}}}),
     ];
     for mode in [CodexUsageMode::TokenCount, CodexUsageMode::Response] {
         let opts = ReadOptions {

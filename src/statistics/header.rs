@@ -39,11 +39,29 @@ pub(super) struct Header<'a> {
     pub payload: Option<Payload<'a>>,
 }
 fields!(Payload {
-    content=>"content",
+    content=>"content",history_mode=>"history_mode",item=>"item",
     kind=>"type",id=>"id",cwd=>"cwd",model=>"model",cli_version=>"cli_version",
     originator=>"originator",thread_source=>"thread_source",source=>"source",git=>"git",
     info=>"info",usage=>"usage",response_id=>"response_id",rate_limits=>"rate_limits",timestamp=>"timestamp",
 });
+fields!(CompletedItem { kind=>"type", extension=>"kind", id=>"id" });
+
+fn completed_item(raw_item: &RawValue) -> Result<Value, serde_json::Error> {
+    if !raw_item.get().starts_with('{') {
+        // Preserve presence: canonical parsing reports a missing item type.
+        return Ok(Value::Null);
+    }
+    let Ok(Object(item)) = serde_json::from_str::<Object<CompletedItem<'_>>>(raw_item.get()) else {
+        // Duplicate selected fields follow Value's last-key-wins behavior.
+        return serde_json::from_str(raw_item.get());
+    };
+    let mut value = Map::new();
+    raw(&mut value, "type", item.kind)?;
+    raw(&mut value, "kind", item.extension)?;
+    raw(&mut value, "id", item.id)?;
+    Ok(Value::Object(value))
+}
+
 pub(super) fn string(value: Option<&RawValue>) -> Option<Cow<'_, str>> {
     let raw = value?.get();
     let text = raw.strip_prefix('"')?.strip_suffix('"')?;
@@ -140,6 +158,7 @@ impl Header<'_> {
             for (key, v) in [
                 ("type", p.kind),
                 ("id", p.id),
+                ("history_mode", p.history_mode),
                 ("cwd", p.cwd),
                 ("model", p.model),
                 ("cli_version", p.cli_version),
@@ -154,6 +173,12 @@ impl Header<'_> {
                 ("timestamp", p.timestamp),
             ] {
                 raw(&mut value, key, v)?;
+            }
+            if root.get("type").and_then(Value::as_str) == Some("event_msg")
+                && p.kind().as_deref() == Some("item_completed")
+                && let Some(item) = p.item
+            {
+                value.insert("item".into(), completed_item(item)?);
             }
             // A legacy response can use content presence instead of a payload type.
             if root.get("type").and_then(Value::as_str) == Some("response_item")
