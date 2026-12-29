@@ -28,6 +28,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Test Python utilities (synthetic fixtures)
+        run: python3 -m unittest discover -s tests -p "test_*.py"
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
   fuzz:
