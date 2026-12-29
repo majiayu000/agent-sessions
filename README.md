@@ -247,19 +247,30 @@ bundled SQLite in read-only transactions. Version 0.4 uses rusqlite 0.41.1 to
 share the active ccstats consumer's native SQLite dependency graph; see the
 [dependency contract](docs/release-0.4.md#candidate-dependency-and-minimum-rust-contract).
 
+Run the repository checks from the checkout:
+
 ```sh
-cargo +1.95.0 fmt --check
-cargo +1.95.0 clippy --all-targets -- -D warnings
-cargo +1.89.0 test --locked --all-targets
-cargo +1.95.0 test --doc
-cargo +1.95.0 run --release --example scan -- claude legacy
-cargo +1.95.0 run --release --example scan -- codex response 100
-cargo +1.95.0 run --release --example scan -- codex legacy 100000 16
-cargo +1.95.0 run --release --example compare_messages
+cargo +1.95.0 fmt --check &&
+  cargo +1.95.0 clippy --all-targets -- -D warnings &&
+  cargo +1.89.0 test --locked --all-targets &&
+  cargo +1.95.0 test --doc
 ```
 
-The scanner reads local files and prints aggregate diagnostics only. Checked-in
-fixtures are synthetic; no private transcripts are copied into the repository.
+### Optional: validate against your own sessions
+
+The commands below open local session files. Their output is aggregate-only,
+but their input is your history. Run an individual command only if you intend
+to read that source. To try a report on bundled synthetic data instead, use
+the [complete example](#run-a-complete-example).
+
+| Source to check | Command |
+|---|---|
+| Claude | `cargo +1.95.0 run --release --example scan -- claude legacy` |
+| Codex, response ledger, up to 100 files | `cargo +1.95.0 run --release --example scan -- codex response 100` |
+| Codex, legacy ledger, up to 100,000 files, 16 MiB line limit | `cargo +1.95.0 run --release --example scan -- codex legacy 100000 16` |
+| Compare Claude and Codex histories with the pinned remem text projection | `cargo +1.95.0 run --release --example compare_messages` |
+
+Checked-in fixtures are synthetic; no private transcripts are copied into the repository.
 The fourth scan argument explicitly raises the line limit in MiB. One observed
 local record was 10.9 MB, above the default 8 MiB limit. Do not silently discard
 limit errors. `compare_messages` checks the pinned remem text projection only,
