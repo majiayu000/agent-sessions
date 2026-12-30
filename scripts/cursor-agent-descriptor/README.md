@@ -13,7 +13,7 @@ scripts only parse local text and write to stdout.
    values) so older stores still decode, and aborts if a number is reused with a
    different definition or a field or enum value keeps its name but changes number.
 
-From the repository checkout, adjust `INC` and `BUNDLE` for your installation. The predecessor commit must be available in the clone. The output is built in a fresh scratch directory and reported only after all steps succeed.
+From the repository checkout, adjust `INC` and the location of the pinned `BUNDLE` for your installation. The predecessor commit must be available in the clone. The output is built in a fresh scratch directory and reported only after all steps succeed.
 
 ```sh
 (
@@ -28,7 +28,12 @@ From the repository checkout, adjust `INC` and `BUNDLE` for your installation. T
   python3 -I "$repo/scripts/cursor-agent-descriptor/gen_descriptor.py" "$BUNDLE" old.txt > new.txt
   python3 -I "$repo/scripts/cursor-agent-descriptor/merge.py" old.txt new.txt > merged.txt
   protoc -I"$INC" --encode=google.protobuf.FileDescriptorSet google/protobuf/descriptor.proto < merged.txt > candidate.tmp
-  test -s candidate.tmp
+  expected=7d17ec4a5ab4484799b4430bd14c1abff6e74b42
+  actual=$(git -C "$repo" hash-object --stdin < candidate.tmp)
+  if [ "$actual" != "$expected" ]; then
+    printf 'Rebuild mismatch: expected Git blob %s, got %s\n' "$expected" "$actual" >&2
+    exit 1
+  fi
   mv candidate.tmp cursor-agent-NEW.pb
   printf 'Rebuilt descriptor: %s/cursor-agent-NEW.pb\n' "$work"
 )
@@ -36,3 +41,6 @@ From the repository checkout, adjust `INC` and `BUNDLE` for your installation. T
 
 For 2026.10.22-27dcf5f with libprotoc 35.1 the
 output is byte-identical to the committed file (SHA-1 `16f083a2…`).
+The gate checks the exact committed bytes for the pinned 2026.10.22 rebuild.
+For a different bundle version, this historical hash is not an acceptance
+criterion: review and validate the new descriptor before recording its identity.
