@@ -1,3 +1,4 @@
+pub(crate) mod legacy_meta;
 pub(crate) mod origin;
 mod tools;
 pub(crate) mod usage;
