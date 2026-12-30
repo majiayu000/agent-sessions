@@ -2,3 +2,6 @@
 /fuzz/target/
 /fuzz/artifacts/
 /fuzz/corpus/
+
+# Python utility and test bytecode
+__pycache__/
