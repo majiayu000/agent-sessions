@@ -90,7 +90,8 @@ def resolve(path, ref):
             return ("wkt", names[local]) if local in names else None
         if target is None or target not in exports:
             return None
-        return resolve(target, exports[target].get(key, key))
+        local = exports[target].get(key)
+        return resolve(target, local) if local is not None else None
     if (path, ref) in classes:
         return ("msg", path, ref)
     if (path, ref) in enums:

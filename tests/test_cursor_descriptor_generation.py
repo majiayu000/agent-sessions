@@ -30,10 +30,11 @@ def previous_descriptor(package="google.protobuf", tag="old", omit=None):
             + messages + enum + '  syntax: "proto3"\n}\n')
 
 
-def generate(reference, extra="", old=None):
+def generate(reference, extra="", old=None, modules=""):
     root = fixture_class("Root", ROOTS[0], "|1 entry #0", "," + reference)
     others = "".join(fixture_class(f"R{i}", name) for i, name in enumerate(ROOTS[1:]))
-    bundle = '{"fixture.js"(t,e,r){' + root + others + extra + '}}'
+    bundle = '{"fixture.js"(t,e,r){' + root + others + extra + '}'
+    bundle += ("," + modules if modules else "") + '}'
     # The generator copies these declarations from the preceding descriptor.
     if old is None:
         old = previous_descriptor()
@@ -46,6 +47,22 @@ def generate(reference, extra="", old=None):
 
 
 class GenerationTests(unittest.TestCase):
+    def test_imports_resolve_only_through_the_target_export_table(self):
+        dep = ('"dependency.js"(t,e,r){"use strict";r.d(e,{Public:()=>Private,State:()=>Hidden});'
+               + fixture_class("Private", "Detail")
+               + 'var Hidden=(0,c.QT)(c.r,"agent.v1.","Status",[[0,"UNKNOWN"]]);}')
+        for key, name in (("Public", "Detail"), ("State", "Status")):
+            with self.subTest(exported=key):
+                run = generate("dep." + key, 'var dep=r("dependency.js");', modules=dep)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertIn('type_name: ".agent.v1.' + name + '"', run.stdout)
+        for key in ("Private", "Hidden", "Absent"):
+            with self.subTest(not_exported=key):
+                run = generate("dep." + key, 'var dep=r("dependency.js");', modules=dep)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("agent.v1.ConversationStateStructure dep." + key, run.stderr)
+                self.assertEqual(run.stdout, "")
+
     def test_well_known_types_come_from_their_own_package(self):
         extra = fixture_class("Entry", "Detail")
         expected = generate("Entry", extra)
