@@ -114,12 +114,16 @@ baseline, then a temporary dependency on the unpacked verified package; restore
 the manifest and lockfile after the latter:
 
 ```sh
-cargo +1.95.0 test --locked --all-targets
-cargo +1.95.0 clippy --locked --all-targets -- -D warnings
-cargo +1.95.0 fmt --all --check
+cargo +1.95.0 test --locked --all-targets &&
+  cargo +1.95.0 clippy --locked --all-targets -- -D warnings &&
+  cargo +1.95.0 fmt --all --check
+```
 
-# Optional: explicitly select one existing, bounded historical file.
-CCP_ACCEPTANCE_TRANSCRIPT=/path/to/existing/session.jsonl \
+Optional, run separately: select one existing bounded file via
+`CCP_ACCEPTANCE_TRANSCRIPT` before running the ignored private-history check.
+
+```sh
+CCP_ACCEPTANCE_TRANSCRIPT="${CCP_ACCEPTANCE_TRANSCRIPT:?set a bounded transcript path first}" \
   cargo +1.95.0 test --locked --test session_reader_acceptance \
   existing_transcript_through_production_handlers -- --ignored --exact --nocapture
 ```
