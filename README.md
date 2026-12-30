@@ -5,7 +5,7 @@ It reads Claude Code and Codex JSONL, with native adapters for Gemini CLI,
 Qwen Code, Kimi CLI, Pi, Copilot CLI, CodeBuddy, iFlow, OpenCode, Cline,
 Roo Code, Goose, Continue, Cursor, Grok Build, Cline CLI, Hermes Agent,
 WorkBuddy, Qoder, ZCode, Grok Bot, Cursor Agent CLI, Zed, Warp, Antigravity,
-Crush and OpenHands CLI (Kilo Code 7.x is read through the OpenCode database adapter). The [support matrix](docs/support.md)
+Crush and OpenHands CLI (Kilo Code 7.x is read through the OpenCode database adapter). The [support matrix](https://github.com/majiayu000/agent-sessions/blob/main/docs/support.md)
 specifies the implemented formats, per-agent verification status, omissions and remaining gaps;
 this is not a claim of compatibility with every version of every agent.
 It discovers local sessions and streams messages, tool calls,
@@ -15,29 +15,29 @@ an event back to its original record.
 
 [crates.io](https://crates.io/crates/agent-sessions) ·
 [API docs](https://docs.rs/agent-sessions) ·
-[Claude Code & Codex JSONL format reference](docs/formats.md) ·
+[Claude Code & Codex JSONL format reference](https://github.com/majiayu000/agent-sessions/blob/main/docs/formats.md) ·
 [GitHub releases](https://github.com/majiayu000/agent-sessions/releases)
 
 Version [v0.4.0](https://github.com/majiayu000/agent-sessions/releases/tag/v0.4.0)
 adds content preservation, snapshot replay and native storage improvements.
-See the [upgrade and verification notes](docs/release-0.4.md) before upgrading;
+See the [upgrade and verification notes](https://github.com/majiayu000/agent-sessions/blob/main/docs/release-0.4.md) before upgrading;
 0.4 requires Rust 1.89 and changes default content/snapshot output.
 [v0.4.1](https://github.com/majiayu000/agent-sessions/releases/tag/v0.4.1)
 adds Crush and OpenHands CLI sources and fixes record classification found in
-real local histories; see the [changelog](CHANGELOG.md).
+real local histories; see the [changelog](https://github.com/majiayu000/agent-sessions/blob/main/CHANGELOG.md).
 
 In 0.5, public parsed timestamps use `agent_sessions::Timestamp`
-(`jiff::Timestamp`). See the [migration notes](CHANGELOG.md#050) for the
+(`jiff::Timestamp`). See the [migration notes](https://github.com/majiayu000/agent-sessions/blob/main/CHANGELOG.md#050) for the
 Rust API and serialized timestamp changes.
 
 JSON/patch-based sessions use `import_session`; native OpenCode, Goose, Hermes,
 Cursor, Cursor Agent CLI, ZCode, Zed, Warp and Crush SQLite sessions use read-only
 `import_database`. OpenHands conversations are directories passed to `import_session`. Antigravity uses a full trajectory export from its native
-language service; [the exporter](examples/export_antigravity.py) reads the running
+language service; [the exporter](https://github.com/majiayu000/agent-sessions/blob/main/examples/export_antigravity.py) reads the running
 macOS app without making a model request. Imported events retain
 JSON pointers, physical record locations, contributing file paths or database row keys. Check
 `summary.is_supported()` and the documented omissions before treating an import
-as complete. [Aggregate-only examples](docs/support.md#使用方式与完整性) cover each API.
+as complete. [Aggregate-only examples](https://github.com/majiayu000/agent-sessions/blob/main/docs/support.md#使用方式与完整性) cover each API.
 
 The reader bounds file and line sizes, reports malformed records, and keeps
 source provenance. Callers decide their own accounting, filtering and archive
@@ -77,9 +77,9 @@ native evidence and applies the same classification across consumers:
 | `source: "cli"`, `thread_source: "subagent"` | Subagent | Thread source |
 | Only `originator: "Codex Desktop"` | Ide | Client fallback |
 
-These cases are covered by [format-contract tests](tests/format_contract.rs).
+These cases are covered by [format-contract tests](https://github.com/majiayu000/agent-sessions/blob/main/tests/format_contract.rs).
 Execution provenance does not establish whether a human initiated a session.
-The [format reference](docs/formats.md) also covers the two Codex usage ledgers,
+The [format reference](https://github.com/majiayu000/agent-sessions/blob/main/docs/formats.md) also covers the two Codex usage ledgers,
 Claude cache counters, history timestamps, and incomplete JSONL tails.
 
 ### Quick start
@@ -126,7 +126,7 @@ cargo run --locked --example summarize_codex
 }
 ```
 
-The [example](examples/summarize_codex.rs) reads messages and usage events,
+The [example](https://github.com/majiayu000/agent-sessions/blob/main/examples/summarize_codex.rs) reads messages and usage events,
 checks the final read status, and sums usage deltas. The fixture includes a
 repeated cumulative counter; it is not counted twice. No account or API key is
 required, and the default command does not read your local sessions.
@@ -245,7 +245,7 @@ Version 0.4 requires Rust 1.89+; version 0.3.0 retains Rust
 1.88. Synchronous IO; no runtime network dependency. Native database readers use
 bundled SQLite in read-only transactions. Version 0.4 uses rusqlite 0.41.1 to
 share the active ccstats consumer's native SQLite dependency graph; see the
-[dependency contract](docs/release-0.4.md#candidate-dependency-and-minimum-rust-contract).
+[dependency contract](https://github.com/majiayu000/agent-sessions/blob/main/docs/release-0.4.md#candidate-dependency-and-minimum-rust-contract).
 
 Run the repository checks from the checkout:
 
@@ -275,9 +275,9 @@ The fourth scan argument explicitly raises the line limit in MiB. One observed
 local record was 10.9 MB, above the default 8 MiB limit. Do not silently discard
 limit errors. `compare_messages` checks the pinned remem text projection only,
 not database replay, identity-ledger behavior or the complete remem application.
-See [product contract](docs/specs/v0.1/PRODUCT.md),
-[technical contract](docs/specs/v0.1/TECH.md) and
-[format notes](docs/formats.md). Existing PLAN.md is historical planning, not
+See [product contract](https://github.com/majiayu000/agent-sessions/blob/main/docs/specs/v0.1/PRODUCT.md),
+[technical contract](https://github.com/majiayu000/agent-sessions/blob/main/docs/specs/v0.1/TECH.md) and
+[format notes](https://github.com/majiayu000/agent-sessions/blob/main/docs/formats.md). Existing PLAN.md is historical planning, not
 evidence of completed migrations or publication.
 
 ## Verification
@@ -309,7 +309,7 @@ cargo +1.89.0 test --locked --test native_e2e -- --ignored --nocapture --test-th
 
 Ordinary `cargo test` does not run these live tests. Missing clients, failed
 authentication, timeouts and mismatched output fail acceptance. See
-[the per-client results and evidence](docs/support.md#端到端扩展与本次实际结果)
+[the per-client results and evidence](https://github.com/majiayu000/agent-sessions/blob/main/docs/support.md#端到端扩展与本次实际结果)
 for the exact scope and remaining gaps.
 
 ## Ecosystem APIs (0.2)
