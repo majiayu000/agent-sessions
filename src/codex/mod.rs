@@ -326,11 +326,13 @@ fn completed(payload: &Value, p: &mut Parsed) -> Result<(), LineErrorKind> {
                 .iter_mut()
                 .find(|(_, e)| matches!(e, Event::ToolResult(_)))
             {
-                result.text = [string(item, "stdout"), string(item, "stderr")]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join("\n");
+                let stdout = item.get("stdout").and_then(Value::as_str);
+                let stderr = item.get("stderr").and_then(Value::as_str);
+                result.text = match (stdout, stderr) {
+                    (Some(out), Some(err)) => [out, err].join("\n"),
+                    (Some(text), None) | (None, Some(text)) => text.to_owned(),
+                    (None, None) => String::new(),
+                };
             }
         }
         "CollabAgentToolCall" => {
