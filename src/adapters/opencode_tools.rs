@@ -5,9 +5,12 @@ pub(super) fn project_tools<'a>(
     blocks: impl Iterator<Item = &'a Value>,
     p: &mut Parsed,
 ) -> Result<(), LineErrorKind> {
-    let want_tools = p.wants(EventKinds::TOOL_CALL) || p.wants(EventKinds::TOOL_RESULT);
+    // No selected tool events: avoid a second traversal of the native parts.
+    if !p.wants(EventKinds::TOOL_CALL) && !p.wants(EventKinds::TOOL_RESULT) {
+        return Ok(());
+    }
     for (i, b) in blocks.enumerate() {
-        if !want_tools || b.get("type").and_then(Value::as_str) != Some("tool") {
+        if b.get("type").and_then(Value::as_str) != Some("tool") {
             continue;
         }
         let s = b
@@ -50,4 +53,53 @@ pub(super) fn project_tools<'a>(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::cell::Cell;
+
+    #[test]
+    fn usage_only_does_not_walk_unselected_tool_projection() {
+        let blocks = vec![json!({"type":"text","text":"ordinary note"}); 4096];
+        let visits = Cell::new(0);
+        let mut p = Parsed {
+            include: EventKinds::USAGE,
+            ..Default::default()
+        };
+        project_tools(
+            blocks.iter().inspect(|_| visits.set(visits.get() + 1)),
+            &mut p,
+        )
+        .unwrap();
+        assert!(p.events.is_empty());
+        println!("unselected block visits={}", visits.get());
+        assert_eq!(visits.get(), 0);
+    }
+
+    #[test]
+    fn selected_tool_projection_keeps_native_slots() {
+        let blocks = [
+            json!({"type":"text","text":"ordinary note"}),
+            json!({"type":"tool","tool":"example","callID":"abc","state":{"status":"completed","input":{},"output":"done"}}),
+        ];
+        let visits = Cell::new(0);
+        let mut p = Parsed {
+            include: EventKinds::ALL,
+            ..Default::default()
+        };
+        project_tools(
+            blocks.iter().inspect(|_| visits.set(visits.get() + 1)),
+            &mut p,
+        )
+        .unwrap();
+        assert_eq!(visits.get(), 2);
+        assert_eq!(p.events.len(), 2);
+        assert_eq!(p.events[0].0, 5);
+        assert_eq!(p.events[1].0, 6);
+        assert!(matches!(&p.events[0].1, Event::ToolCall(c) if c.id.as_deref()==Some("abc")));
+        assert!(matches!(&p.events[1].1, Event::ToolResult(r) if r.text=="done"));
+    }
 }
