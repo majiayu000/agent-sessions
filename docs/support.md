@@ -423,13 +423,14 @@ Rust 1.88 `cargo package --locked --allow-dirty` 打包并独立编译验证通�
 `agent-sessions-e2e-opencode-rXZOiB`，各含 `checks.json`、预先写入的预期、实际文件
 和原生记录位置。仓库没有保存真实聊天或凭据。
 
-复验本轮新增回归与真实客户端任务：
+在当前仓库根目录复验回归测试，使用 `rust-toolchain.toml` 指定的工具链。上面的 Rust 1.88 是历史实测版本。
 
 ```sh
-cargo +1.88.0 test --locked --test complete_content --test multi_agent
-cargo +1.88.0 test --locked --all-targets
-cargo +1.88.0 test --locked --test native_e2e -- --ignored --nocapture --test-threads=1
+cargo test --locked --test complete_content --test multi_agent
+cargo test --locked --all-targets
 ```
+
+如需单独复验真实客户端，请参见[端到端测试命令](#可重复的真实客户端端到端测试)。这些测试使用已登录客户端发起真实模型请求，可能产生费用。
 
 **仍未取得 26 个客户端全部真实新会话的验收证据。** Claude 的 403、Kimi 的 OAuth、
 Cline CLI 的认证错误、Hermes 的 Unauthorized 是此前实际运行的阻塞；本轮没有改动
