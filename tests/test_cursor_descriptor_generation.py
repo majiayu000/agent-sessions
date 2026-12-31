@@ -1,5 +1,6 @@
 """Exercise the Cursor generator CLI on synthetic bundle text; no installed CLI required."""
 from pathlib import Path
+import os
 import re
 import subprocess
 import sys
@@ -99,6 +100,48 @@ class GenerationTests(unittest.TestCase):
         self.assertIn('type_name: ".agent.v1.Outer.Status"', run.stdout)
         self.assertIn('  message_type {\n    name: "Outer"\n'
                       '    enum_type {\n      name: "Status"', run.stdout)
+
+    def test_bundle_directory_is_literal_even_with_a_matching_sibling(self):
+        expected = generate("Entry", fixture_class("Entry", "Selected"))
+        self.assertEqual(expected.returncode, 0, expected.stderr)
+        with tempfile.TemporaryDirectory() as tmp:
+            old = Path(tmp) / "old.txt"
+            old.write_text(previous_descriptor(), encoding="utf-8")
+            for name, entry in (("build[1]", "Selected"), ("build1", "Sibling")):
+                directory = Path(tmp) / name
+                directory.mkdir()
+                root = fixture_class("Root", ROOTS[0], "|1 entry #0", ",Entry")
+                others = "".join(fixture_class(f"R{i}", n) for i, n in enumerate(ROOTS[1:]))
+                body = root + others + fixture_class("Entry", entry)
+                (directory / "fixture.js").write_text('{"fixture.js"(t,e,r){' + body + '}}',
+                                                       encoding="utf-8")
+                with self.subTest(sibling_present=entry == "Sibling"):
+                    run = subprocess.run([sys.executable, "-I", str(GEN), "build[1]", str(old)],
+                                         cwd=tmp, capture_output=True, text=True, check=False)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(run.stdout, expected.stdout)
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX directory permissions")
+    def test_literal_path_does_not_require_listing_its_parent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "bundles"
+            bundle = parent / "build[1]"
+            bundle.mkdir(parents=True)
+            classes = "".join(fixture_class(f"R{i}", n) for i, n in enumerate(ROOTS))
+            (bundle / "fixture.js").write_text('{"fixture.js"(t,e,r){' + classes + '}}',
+                                               encoding="utf-8")
+            old = Path(tmp) / "old.txt"
+            old.write_text(previous_descriptor(), encoding="utf-8")
+            try:
+                parent.chmod(0o100)
+                if os.access(parent, os.R_OK):
+                    self.skipTest("parent can still be listed")
+                run = subprocess.run([sys.executable, "-I", str(GEN), str(bundle), str(old)],
+                                     capture_output=True, text=True, check=False)
+            finally:
+                parent.chmod(0o700)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn('name: "ConversationStateStructure"', run.stdout)
 
     def test_missing_enclosing_message_fails_without_descriptor(self):
         run = generate("Leaf", fixture_class("Leaf", "Absent.Leaf"))

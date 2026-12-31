@@ -7,7 +7,7 @@ modules, and emits the transitive closure of the given root messages. Protobuf f
 usage: python3 -I gen_descriptor.py <bundle_dir> <old_descriptor_text> > out.txt
 """
 import collections
-import glob
+import fnmatch
 import json
 import os
 import re
@@ -24,7 +24,10 @@ ROOTS = [
 ]
 ID = r"[\w$]+"
 modules = {}  # path -> source
-for f in sorted(glob.glob(os.path.join(bundle, "*.js"))):
+# Only the filenames are a pattern. Do not expand or list the bundle's parents.
+names = (n for n in os.listdir(bundle or ".") if not n.startswith("."))
+for name in sorted(fnmatch.filter(names, "*.js")):
+    f = os.path.join(bundle, name)
     src = open(f, encoding="utf-8", errors="replace").read()
     heads = list(re.finditer(r'[{,]"([^"]+)"\((?:t,e,r|t,e|t)\)\{', src))
     for i, h in enumerate(heads):
