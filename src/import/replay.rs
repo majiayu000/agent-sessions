@@ -90,7 +90,7 @@ pub(super) fn gemini(
     let mut metadata = serde_json::Map::new();
     let mut metadata_sources = Vec::new();
     for record in records {
-        let Some(v) = decode_record(record, opts, result)? else {
+        let Some(mut v) = decode_record(record, opts, result)? else {
             continue;
         };
         let source = record_source(record);
@@ -156,33 +156,31 @@ pub(super) fn gemini(
                     );
                 }
             }
-        } else if let Some(set) = v.get("$set") {
-            let set = set.as_object().ok_or_else(|| invalid("$set"))?;
-            if let Some(ms) = set.get("messages") {
-                rows.clear();
-                for m in messages(ms)? {
-                    upsert(&mut rows, m.clone(), source.clone())?;
+        } else if v.get("$set").is_some()
+            || (v.get("sessionId").is_some() && v.get("projectHash").is_some())
+        {
+            // Consume the decoded snapshot instead of cloning every nested message.
+            let (snapshot, replace) = match v.get_mut("$set") {
+                Some(set) => (set.take(), true),
+                None => (v, false),
+            };
+            let Value::Object(mut fields) = snapshot else {
+                return Err(invalid("$set").into());
+            };
+            if let Some(ms) = fields.remove("messages") {
+                let Value::Array(batch) = ms else {
+                    return Err(invalid("messages").into());
+                };
+                // A metadata-only $set leaves the current transcript intact.
+                if replace {
+                    rows.clear();
+                }
+                for message in batch {
+                    upsert(&mut rows, message, source.clone())?;
                 }
             }
-            metadata.extend(
-                set.iter()
-                    .filter(|(k, _)| *k != "messages")
-                    .map(|(k, v)| (k.clone(), v.clone())),
-            );
+            metadata.extend(fields);
             metadata_sources.push(source);
-        } else if v.get("sessionId").is_some() && v.get("projectHash").is_some() {
-            let map = v.as_object().ok_or_else(|| invalid("metadata"))?;
-            metadata.extend(
-                map.iter()
-                    .filter(|(k, _)| *k != "messages")
-                    .map(|(k, v)| (k.clone(), v.clone())),
-            );
-            metadata_sources.push(source.clone());
-            if let Some(ms) = v.get("messages") {
-                for m in messages(ms)? {
-                    upsert(&mut rows, m.clone(), source.clone())?;
-                }
-            }
         } else if v.get("id").is_some() {
             upsert(&mut rows, v, source)?;
         } else {
