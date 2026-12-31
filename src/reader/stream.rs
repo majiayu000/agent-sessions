@@ -56,6 +56,16 @@ impl<R: BufRead> Iterator for SessionReader<R> {
                 Ok(_) => {}
             }
             let decoded = decode(self.agent, &record.bytes, &mut self.state, &self.opts);
+            let decoded = if self.agent == crate::Agent::Codex
+                && self.summary.lines == 1
+                && self.opts.include == crate::EventKinds::META
+                && matches!(&decoded, Err(DecodeError::Fields(_)))
+            {
+                crate::codex::legacy_meta::decode(&record.bytes, &mut self.state)
+                    .map_or(decoded, Ok)
+            } else {
+                decoded
+            };
             self.scratch = record.bytes;
             let mut parsed = match decoded {
                 Ok(parsed) => parsed,
