@@ -9,7 +9,7 @@ pub(super) fn copilot(v: &Value, state: &mut State, p: &mut Parsed) -> Result<()
     match kind {
         "session.start" | "session.resume" | "session.context_changed" => {
             if let Some(id) = string(d, "sessionId") {
-                state.session_id = Some(id);
+                state.replace_session_id(Some(id));
             }
             if let Some(model) = string(d, "selectedModel").or_else(|| string(d, "model")) {
                 state.model = Some(model);

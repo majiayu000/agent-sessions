@@ -3,10 +3,7 @@ use super::*;
 
 pub(super) fn observe_session(v: &Value, state: &mut State) {
     if let Some(id) = string(v, "sessionId").or_else(|| string(v, "session_id")) {
-        if matches!(&state.session_id, Some(previous) if previous != &id) {
-            state.model = None;
-        }
-        state.session_id = Some(id);
+        state.replace_session_id(Some(id));
     }
 }
 

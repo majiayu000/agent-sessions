@@ -596,7 +596,7 @@ fn codebuddy(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErr
 fn qwen(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind> {
     let kind = required(v, "type")?;
     if let Some(id) = string(v, "sessionId") {
-        state.session_id = Some(id);
+        state.replace_session_id(Some(id));
     }
     if let Some(model) = string(v, "model") {
         state.model = Some(model);
@@ -668,7 +668,7 @@ fn pi(v: &Value, state: &mut State, p: &mut Parsed) -> Result<(), LineErrorKind>
     p.message_id = string(v, "id");
     match required(v, "type")? {
         "session" => {
-            state.session_id = string(v, "id");
+            state.replace_session_id(string(v, "id"));
             p.emit(
                 0,
                 Event::Meta(MetaUpdate {
