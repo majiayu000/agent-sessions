@@ -116,26 +116,36 @@ Generate identical public synthetic inputs (no real conversation data):
 ```sh
 (
 set -e
-python3 - <<'PY'
+fixtures=$(mktemp -d)
+fixtures=$(cd "$fixtures" && pwd -P)
+printf 'Fixture directory for both checkouts: %s\n' "$fixtures"
+python3 - "$fixtures" <<'PY'
 import json
+import sys
+from pathlib import Path
+
+fixtures = Path(sys.argv[1])
 message = 'x' * 4096
-with open('pi-large.jsonl', 'w') as f:
+with (fixtures / 'pi-large.jsonl').open('x', encoding='utf-8', newline='\n') as f:
     for _ in range(24576):
         f.write(json.dumps({'type':'message','message':{'role':'user','content':message}}, separators=(',', ':')) + '\n')
-with open('cline-large.json', 'w') as f:
+with (fixtures / 'cline-large.json').open('x', encoding='utf-8', newline='\n') as f:
     f.write('[\n')
     for i in range(24576):
         f.write(json.dumps({'role':'user','content':message}, separators=(',', ':')) + (',\n' if i < 24575 else '\n'))
     f.write(']\n')
 PY
 CARGO_BUILD_JOBS=2 cargo +1.95.0 build --locked --release --example inspect_session
-/usr/bin/time -l target/release/examples/inspect_session pi pi-large.jsonl
-/usr/bin/time -l target/release/examples/inspect_session cline cline-large.json
+/usr/bin/time -l target/release/examples/inspect_session pi "$fixtures/pi-large.jsonl"
+/usr/bin/time -l target/release/examples/inspect_session cline "$fixtures/cline-large.json"
 )
 ```
 
-Run each measurement three times, then repeat in a separate checkout at
-`ecf696583066546af9c3c7c504cf8f701bf19a4d`, using the same generated inputs.
+For further runs, set `fixtures` to the printed directory in your shell. Run
+each measurement three times in total per checkout. In a separate checkout at
+`ecf696583066546af9c3c7c504cf8f701bf19a4d`, build its example binary and run
+the same two measurement commands against those files. Remove the fixture
+directory after both comparisons are finished.
 On Linux use `/usr/bin/time -v` and account for its RSS unit (KiB).
 
 Release gates: all-target tests, doctests, fmt, clippy with warnings denied,

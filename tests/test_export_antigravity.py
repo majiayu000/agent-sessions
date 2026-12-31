@@ -37,6 +37,38 @@ class ExportCompletenessTests(unittest.TestCase):
             exporter.main()
             return json.loads(stdout.getvalue())
 
+    def test_null_optional_submessages_match_omission_without_losing_steps(self):
+        cases = [
+            ({"metadata": None}, {}),
+            ({"metadata": {"modelUsage": None, "createdAt": "now"}},
+             {"metadata": {"createdAt": "now"}}),
+            ({"userInput": None}, {}),
+        ]
+        for explicit, absent in cases:
+            with self.subTest(explicit=explicit), tempfile.TemporaryDirectory() as tmp:
+                paths = [Path(tmp) / name for name in ("explicit.json", "absent.json")]
+                for path, fields in zip(paths, (explicit, absent)):
+                    steps = [{"plannerResponse": {"text": "keep"}, **fields},
+                             {"userInput": {"userConfig": {}, "activeUserState": {}, "text": "next"},
+                              "metadata": {"modelUsage": {"responseHeader": {}, "count": 2}}}]
+                    self.assertEqual(self.export_reply(path, steps, 2), {"steps": 2, "exported": True})
+                self.assertEqual(paths[0].read_bytes(), paths[1].read_bytes())
+                rows = json.loads(paths[0].read_bytes())["trajectory"]["steps"]
+                self.assertEqual(rows[0]["plannerResponse"], {"text": "keep"})
+                self.assertEqual(rows[0]["metadata"], absent.get("metadata", {}))
+                self.assertEqual(rows[1], {"userInput": {"text": "next"},
+                                           "metadata": {"modelUsage": {"count": 2}}})
+
+    def test_malformed_submessages_and_non_object_steps_never_publish(self):
+        for bad in (False, [], ""):
+            for step in (bad, {"metadata": bad}, {"metadata": {"modelUsage": bad}},
+                         {"userInput": bad}):
+                with self.subTest(step=step), tempfile.TemporaryDirectory() as tmp:
+                    output = Path(tmp) / "out.json"
+                    with self.assertRaises(ValueError):
+                        self.export_reply(output, [step], 1)
+                    self.assertEqual(list(output.parent.iterdir()), [])
+
     def test_conflicting_or_malformed_conversation_id_never_publishes(self):
         for cascade_id in ("other-conversation", "", None, 1):
             with self.subTest(cascade_id=cascade_id), tempfile.TemporaryDirectory() as tmp:

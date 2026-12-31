@@ -21,6 +21,17 @@ import urllib.error
 import urllib.request
 
 
+def optional_object(record, key):
+    value = record.get(key)
+    if value is None:
+        # ProtoJSON null denotes an unset submessage, like a missing key.
+        record.pop(key, None)
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"{key} must be an object")
+    return value
+
+
 def export(conversation_id):
     process_list = subprocess.check_output(["ps", "-axo", "pid,command"], text=True)
     for line in process_list.splitlines():
@@ -81,14 +92,17 @@ def export(conversation_id):
                 # Retain only fields consumed by the importer. Service metadata
                 # contains internal headers and is not a transcript event.
                 for step in steps:
-                    metadata = step.get("metadata", {})
+                    if not isinstance(step, dict):
+                        raise ValueError("native trajectory step must be an object")
+                    metadata = optional_object(step, "metadata")
                     step["metadata"] = {
                         key: value for key, value in metadata.items()
                         if key in ("createdAt", "toolCall", "modelUsage")
                     }
-                    step["metadata"].get("modelUsage", {}).pop("responseHeader", None)
-                    step.get("userInput", {}).pop("userConfig", None)
-                    step.get("userInput", {}).pop("activeUserState", None)
+                    optional_object(step["metadata"], "modelUsage").pop("responseHeader", None)
+                    user_input = optional_object(step, "userInput")
+                    user_input.pop("userConfig", None)
+                    user_input.pop("activeUserState", None)
                 return {"trajectory": {"cascadeId": conversation_id,
                                        "steps": steps}, "numTotalSteps": len(steps)}
     raise RuntimeError("no reachable Antigravity language service; start the native app")

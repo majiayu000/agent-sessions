@@ -94,7 +94,41 @@ def order_synthetic_oneofs_last(msg):
             msg[i] = (key, [(k, index[int(v)] if k == "oneof_index" else v) for k, v in value])
 
 
+def align_optional_groups(old, new):
+    # The compiler invents a oneof for each proto3 optional field. A new
+    # real field or oneof can change its spelling without changing presence.
+    # Reserve both schemas' real symbols before restoring any legacy fields.
+    reserved = set()
+    synthetic = []
+    for msg in (new, old):
+        fields = children(msg, "field")
+        groups = children(msg, "oneof_decl")
+        by_index = {int(get(f, "oneof_index")): get(f, "name") for f in fields
+                    if get(f, "proto3_optional") == "true"}
+        for i, group in enumerate(groups):
+            if i in by_index:
+                synthetic.append((by_index[i], group))
+            else:
+                reserved.add(get(group, "name"))
+        for kind in ("field", "nested_type", "enum_type"):
+            reserved.update(get(item, "name") for item in children(msg, kind))
+        for enum in children(msg, "enum_type"):
+            reserved.update(get(v, "name") for v in children(enum, "value"))
+
+    preferred = {}
+    for field, group in synthetic:
+        name = get(group, "name")
+        if field not in preferred:
+            candidate = name
+            while candidate in reserved:
+                candidate = '"X' + candidate[1:]
+            preferred[field] = candidate
+            reserved.add(candidate)
+        group[group.index(("name", name))] = ("name", preferred[field])
+
+
 def merge_message(old, new, path):
+    align_optional_groups(old, new)
     new_fields = {get(f, "number"): f for f in children(new, "field")}
     new_numbers = {get(f, "name"): num for num, f in new_fields.items()}
     old_oneofs, new_oneofs = oneof_names(old), oneof_names(new)
