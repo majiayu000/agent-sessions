@@ -37,6 +37,17 @@ pub(crate) struct State {
     pub codex_paginated: bool,
 }
 impl State {
+    /// Only a transition between known session IDs invalidates an inherited model.
+    /// Call before applying any explicit model on the new record.
+    pub fn replace_session_id(&mut self, id: Option<String>) {
+        if let (Some(previous), Some(next)) = (&self.session_id, &id)
+            && previous != next
+        {
+            self.model = None;
+        }
+        self.session_id = id;
+    }
+
     pub fn codex_completed(&self) -> bool {
         match self.codex_content {
             crate::CodexContentMode::Auto => self.codex_paginated,
