@@ -108,3 +108,40 @@ fn null_history_mode_uses_legacy_content() {
         matches!(reader.next(), Some(Err(StreamError::Line{kind:LineErrorKind::InvalidField(name), ..})) if name == "history_mode")
     );
 }
+
+#[test]
+fn file_change_joins_only_present_string_streams_in_order() {
+    for (out, err, expected) in [
+        (json!("完成"), json!("警告"), "完成\n警告"),
+        (json!(""), json!("warning"), "\nwarning"),
+        (json!("ok"), json!(""), "ok\n"),
+        (json!(""), json!(""), "\n"),
+        (json!("out"), Value::Null, "out"),
+        (json!(false), json!("err"), "err"),
+        (Value::Null, Value::Null, ""),
+    ] {
+        let mut native = json!({"type":"FileChange","id":"patch","status":"failed"});
+        if !out.is_null() {
+            native["stdout"] = out;
+        }
+        if !err.is_null() {
+            native["stderr"] = err;
+        }
+        let mut reader = read_from(
+            Agent::Codex,
+            Cursor::new(item(native.clone())),
+            &options(EventKinds::TOOL_RESULT),
+        )
+        .unwrap();
+        let event = reader.next().unwrap().unwrap();
+        assert_eq!(event.location.event_index, 4);
+        let Event::ToolResult(result) = event.value else {
+            panic!()
+        };
+        assert_eq!(result.text, expected);
+        assert_eq!(result.output, Some(native));
+        assert_eq!(result.is_error, Some(true));
+        assert!(reader.next().is_none());
+        assert!(reader.finish().is_supported());
+    }
+}
