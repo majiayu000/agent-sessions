@@ -43,6 +43,14 @@ provider/billing evidence. No pricing or model name normalization is performed.
 
 ## Codex records
 
+For project discovery, `ReadOptions.include = EventKinds::META` also recognizes
+an untyped legacy header on the first physical line containing a nonempty
+string `id`, a calendar date (`YYYY-MM-DD`) or an instant timestamp,
+and an optional string `cwd`. Date-only headers retain `timestamp_text`
+without inventing an instant (`at = None`). This is metadata-only support,
+not a legacy transcript decoder; later untyped records remain errors.
+
+
 session_meta and turn_context provide provenance/model updates. Structured source
 and thread_source subagent evidence outrank originator fallback. Source exec stays
 Exec even with originator Codex Desktop; vscode is Ide. This describes execution
