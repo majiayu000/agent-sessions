@@ -24,6 +24,15 @@ fn decode(data: &[u8], summary: &mut ReadSummary) -> Result<Value, ImportError> 
     note_protobuf(&m, summary);
     serde_json::to_value(m).map_err(|_| LineErrorKind::InvalidField("warp task JSON".into()).into())
 }
+// Match the Cursor CLI shell projection. In Warp, several tools return
+// ShellCommandFinished; only runShellCommand also has a direct exit code.
+fn unsuccessful_exit(command: &Value) -> bool {
+    command
+        .get("exitCode")
+        .and_then(Value::as_i64)
+        .is_some_and(|code| code != 0)
+}
+
 pub(super) fn import(
     conn: &Connection,
     id: &str,
@@ -116,11 +125,16 @@ pub(super) fn import(
                     }
                 } else if let Some(output) = m.get("toolCallResult") {
                     let error = output.as_object().map(|fields| {
-                        fields.values().any(|v| v.get("error").is_some())
-                            || fields.get("runShellCommand").is_some_and(|shell| {
-                                shell.get("permissionDenied").is_some()
-                                    || shell.get("terminalBusy").is_some()
-                            })
+                        fields.values().any(|v| {
+                            v.get("error").is_some()
+                                || v.get("commandFinished").is_some_and(unsuccessful_exit)
+                        }) || fields.get("runShellCommand").is_some_and(|shell| {
+                            shell.get("permissionDenied").is_some()
+                                || shell.get("terminalBusy").is_some()
+                                || (shell.get("commandFinished").is_none()
+                                    && shell.get("longRunningCommandSnapshot").is_none()
+                                    && unsuccessful_exit(shell))
+                        })
                     });
                     adapters::result(string(output, "toolCallId"), output, error, 3, &mut p)?;
                 } else if let Some(received) = m
