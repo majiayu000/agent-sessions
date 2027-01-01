@@ -1,3 +1,4 @@
+mod opencode;
 use super::*;
 use rusqlite::{Connection, OpenFlags};
 
@@ -46,12 +47,16 @@ pub fn list_database_sessions(
     path: &Path,
     opts: &ReadOptions,
 ) -> Result<Vec<DatabaseSession>, ImportError> {
-    let conn = open(agent, path, opts)?;
+    let mut conn = open(agent, path, opts)?;
     let mut result = Vec::new();
     if agent == Agent::Crush {
         return super::crush::list(&conn);
     }
-    if matches!(agent, Agent::OpenCode | Agent::ZCode) {
+    if agent == Agent::OpenCode {
+        let tx = conn.transaction().map_err(ReadError::Database)?;
+        return opencode::list(&tx);
+    }
+    if agent == Agent::ZCode {
         let mut statement = conn
             .prepare("SELECT id,title,directory FROM session ORDER BY time_created,id")
             .map_err(ReadError::Database)?;
@@ -239,6 +244,8 @@ pub fn import_database(
                 m.is_sidechain |= parent.is_some();
             }
         }
+    } else if agent == Agent::OpenCode && opencode::is_v2(&tx, id)? {
+        opencode::import(&tx, id, opts, &mut result)?;
     } else if matches!(agent, Agent::OpenCode | Agent::ZCode) {
         let (directory, parent): (String, Option<String>) = tx
             .query_row(
