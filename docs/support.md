@@ -26,7 +26,7 @@
 | GitHub Copilot CLI | `session-state/*/events.jsonl` | user / assistant / system、execution_start / complete、元数据；attachments、reasoning 和 toolRequests 保留 Content；不把 toolRequests 重复计为调用；assistant.usage 通常是临时事件，未落盘用量保持未知 | 合成样例；尚未运行客户端验收 |
 | CodeBuddy CLI | Claude 兼容 JSONL；SDK 原生 item / SessionStore payload envelope | message/function_call/result/reasoning、providerData.usage；按 uuid 补写，回放 resend-fork-notice 和 /clear，保留物理用量；旧共享 id 不误去重，分支 id 歧义明确失败；每次读取一个会话/lane 文件，不猜测另存的 lane 指针 | 核对官方 2.161.4 包；两种格式、分支/补写/clear/歧义回归通过；尚未运行客户端验收 |
 | iFlow CLI | `.iflow/projects/*/*.jsonl`，核对官方 0.5.19 发行包 | 原生 Claude 形状的消息、工具、用量、元数据；结构化 tool_result 保留为 ToolResult.output | 合成样例；尚未运行客户端验收 |
-| OpenCode | export JSON、原生 SQLite、旧 storage/session/message/part JSON 树 | 正文、reasoning/file 等原生 part、工具和消息用量；旧文件树从 session 文件关联读取，按原生 id 排序，校验会话/消息关联并保留全部文件来源；step-finish 用量镜像不重复累计 | 1.18.27 新会话实际运行；JSON 与 SQLite 一致；旧树按官方 1.0.0 源码回归，与 export 事件一致 |
+| OpenCode | export JSON、原生 SQLite（v2 仅提示投影，见下文）、旧 storage/session/message/part JSON 树 | v1 正文、reasoning/file 等原生 part、工具和消息用量；旧文件树从 session 文件关联读取，按原生 id 排序，校验会话/消息关联并保留全部文件来源；step-finish 用量镜像不重复累计 | 1.18.27 新会话实际运行；JSON 与 SQLite 一致；旧树按官方 1.0.0 源码回归，与 export 事件一致 |
 | Cline | 原生 `api_conversation_history.json` 数组 | Anthropic API 消息、工具、ts；此项不覆盖所有新版 Cline SDK/CLI 存储协议，也不把 ui_messages.json 的 UI 操作当聊天正文 | 合成样例；尚未运行客户端验收 |
 | Roo Code | 原生 `api_conversation_history.json` 数组 | Anthropic API 消息、工具、ts；reasoning/媒体保留为 Content；无自动压缩分支过滤 | 合成样例；尚未运行客户端验收 |
 | Goose | 官方 session JSON 导出或原生 SQLite | conversation、toolRequest/toolResponse、metadata.usage；SQLite sessions/messages；不把 session 累计用量重复算为每条消息用量 | 合成样例；尚未运行客户端验收 |
@@ -57,6 +57,18 @@ JSON 载荷，通过 `EventKinds::CONTENT` 选择。`Message.text` 仍只投影�
 
 用量字段缺失保持 None；不推测价格。尚未证明输入/缓存/推理计数重叠关系的来源使用
 TokenSemantics::Unknown，exclusive() 返回 None；无法获取的用量不伪造为零。
+
+### OpenCode 2.x SQLite 提示归档（部分支持）
+
+以 2.7.0 的表结构和合成库验证，未运行真实 2.x 客户端。新旧表可以共存；
+按创建时间和 ID 枚举，同一 ID 存在多条会话时拒绝枚举或导入该 ID，不猜测归属。
+`session_v2.parent_id` 保留在 `MetaUpdate.source["parent_id"]`，不是消息回复 ID。
+`session_message` 按 `seq` 排序，原生行键在 `sources`，`Content.kind` 为
+`opencode:session_message`，其 `data` 保留 `{type, seq, data}`。只筛 v2 根输入时，
+在 `Message` 上判断 `role == Role::User && !is_meta && !is_sidechain`；
+`synthetic` 投影为带 `is_meta` 的 System 消息，子会话保留 `is_sidechain`。
+其他消息类型（包括 assistant）仅保留原生消息行；不回放 `session_part`、
+工具和用量。遇到这些类型或分片时会记录 `unknown_types`，`is_supported()` 为假。
 
 ## 使用方式与完整性
 
