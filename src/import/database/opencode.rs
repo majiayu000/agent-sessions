@@ -178,7 +178,7 @@ pub(super) fn import(
                     &mut result.summary,
                 )?
             } else {
-                Vec::new()
+                parts::PartRows::default()
             };
             assistant::project(row, &key, seq, &split, opts, &state, result)?;
         } else {

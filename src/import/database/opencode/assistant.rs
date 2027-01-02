@@ -46,7 +46,7 @@ pub(super) fn project(
     row: &rusqlite::Row<'_>,
     key: &str,
     seq: i64,
-    split: &[parts::Part],
+    split: &parts::PartRows,
     opts: &ReadOptions,
     state: &State,
     out: &mut SessionImport,
@@ -82,7 +82,9 @@ pub(super) fn project(
     };
     // Both representations may coexist during migration. Only exact equality
     // proves that they describe the same ordered parts. Do not concatenate.
-    let dual = !inline.is_empty() && !split.is_empty();
+    let present = split.present;
+    let split = &split.rows;
+    let dual = !inline.is_empty() && present;
     let conflict = selected_parts
         && dual
         && (inline.len() != split.len()
@@ -95,7 +97,7 @@ pub(super) fn project(
             .unknown
             .push("opencode:assistant:conflicting_content".into());
     }
-    if inline.is_empty() && split.is_empty() {
+    if inline.is_empty() && !present {
         envelope.unknown.push("opencode:assistant".into());
     }
     if envelope.wants(EventKinds::USAGE) {
