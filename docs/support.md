@@ -58,7 +58,7 @@ JSON 载荷，通过 `EventKinds::CONTENT` 选择。`Message.text` 仍只投影�
 用量字段缺失保持 None；不推测价格。尚未证明输入/缓存/推理计数重叠关系的来源使用
 TokenSemantics::Unknown，exclusive() 返回 None；无法获取的用量不伪造为零。
 
-### OpenCode 2.x SQLite 提示归档（部分支持）
+### OpenCode 2.x SQLite 会话归档（部分支持）
 
 以 2.7.0 的表结构和合成库验证，未运行真实 2.x 客户端。新旧表可以共存；
 按创建时间和 ID 枚举，同一 ID 存在多条会话时拒绝枚举或导入该 ID，不猜测归属。
@@ -67,8 +67,14 @@ TokenSemantics::Unknown，exclusive() 返回 None；无法获取的用量不伪�
 `opencode:session_message`，其 `data` 保留 `{type, seq, data}`。只筛 v2 根输入时，
 在 `Message` 上判断 `role == Role::User && !is_meta && !is_sidechain`；
 `synthetic` 投影为带 `is_meta` 的 System 消息，子会话保留 `is_sidechain`。
-其他消息类型（包括 assistant）仅保留原生消息行；不回放 `session_part`、
-工具和用量。遇到这些类型或分片时会记录 `unknown_types`，`is_supported()` 为假。
+助手片段按 `session_part.ordinal` 排序，并同时校验会话 ID 与消息 ID。
+`session_part` 原生行键为 JSON 数组 `[message_id, ordinal]`，原生分片保留为
+`opencode:session_part` Content；仅内联片段也支持，两种形式完全一致时只投影一次。
+助手正文只含 text；推理、工具输入和输出保留独立内容。运行中/流式工具不伪造结果，
+终态严格按工具状态解释，失败可保留同时存在的错误与输出。消息完成时间不表示成功。
+仅投影实际存在的 tokens，分量重叠仍为 Unknown，不补零。消息/片段缺失、冲突、
+未知类型或归属不一致时保留可确认的内容，记录 `unknown_types` 或明确报错，
+不声称完整回放。未运行实际 2.x 客户端，不执行历史工具或读取其引用文件。
 
 ## 使用方式与完整性
 
