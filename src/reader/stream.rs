@@ -1,6 +1,6 @@
 use super::{ReadStatus, SessionReader, TailMode, input::read_record};
 use crate::parser::tally;
-use crate::statistics::{DecodeError, decode};
+use crate::statistics::{DecodeError, decode, decode_with_message_provenance};
 use crate::{Event, LineErrorKind, Located, Location, StreamError};
 use std::io::BufRead;
 
@@ -14,6 +14,9 @@ impl<R: BufRead> Iterator for SessionReader<R> {
             return None;
         }
         loop {
+            if let Some(provenance) = &mut self.message_provenance {
+                *provenance = crate::MessageProvenance::Unspecified;
+            }
             let start = self.summary.bytes_read;
             let record = match read_record(
                 &mut self.source,
@@ -55,7 +58,16 @@ impl<R: BufRead> Iterator for SessionReader<R> {
                 }
                 Ok(_) => {}
             }
-            let decoded = decode(self.agent, &record.bytes, &mut self.state, &self.opts);
+            let decoded = match &mut self.message_provenance {
+                Some(provenance) => decode_with_message_provenance(
+                    self.agent,
+                    &record.bytes,
+                    &mut self.state,
+                    &self.opts,
+                    provenance,
+                ),
+                None => decode(self.agent, &record.bytes, &mut self.state, &self.opts),
+            };
             let decoded = if self.agent == crate::Agent::Codex
                 && self.summary.lines == 1
                 && self.opts.include == crate::EventKinds::META

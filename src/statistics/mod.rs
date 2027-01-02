@@ -3,7 +3,10 @@
 mod header;
 mod usage;
 use crate::parser::{Parsed, State, parse};
-use crate::{AccountingPolicy, Agent, CodexUsageMode, EventKinds, LineErrorKind, ReadOptions};
+use crate::{
+    AccountingPolicy, Agent, CodexUsageMode, EventKinds, LineErrorKind, MessageProvenance,
+    ReadOptions,
+};
 use serde_json::Value;
 
 pub(crate) enum DecodeError {
@@ -21,6 +24,27 @@ pub(crate) fn decode(
     bytes: &[u8],
     state: &mut State,
     opts: &ReadOptions,
+) -> Result<Parsed, DecodeError> {
+    decode_inner(agent, bytes, state, opts, None)
+}
+
+pub(crate) fn decode_with_message_provenance(
+    agent: Agent,
+    bytes: &[u8],
+    state: &mut State,
+    opts: &ReadOptions,
+    provenance: &mut MessageProvenance,
+) -> Result<Parsed, DecodeError> {
+    *provenance = MessageProvenance::Unspecified;
+    decode_inner(agent, bytes, state, opts, Some(provenance))
+}
+
+fn decode_inner(
+    agent: Agent,
+    bytes: &[u8],
+    state: &mut State,
+    opts: &ReadOptions,
+    provenance: Option<&mut MessageProvenance>,
 ) -> Result<Parsed, DecodeError> {
     if agent == Agent::Codex
         && opts.accounting == AccountingPolicy::UsageStatistics
@@ -59,7 +83,7 @@ pub(crate) fn decode(
         .map_err(DecodeError::Fields);
     }
     let value: Value = serde_json::from_slice(bytes)?;
-    parse(
+    let parsed = parse(
         agent,
         &value,
         state,
@@ -67,7 +91,13 @@ pub(crate) fn decode(
         opts.include,
         opts.accounting,
     )
-    .map_err(DecodeError::Fields)
+    .map_err(DecodeError::Fields)?;
+    if let Some(provenance) = provenance
+        && opts.include.contains(EventKinds::MESSAGE)
+    {
+        *provenance = crate::provenance::classify(agent, &value);
+    }
+    Ok(parsed)
 }
 
 #[cfg(test)]
