@@ -25,9 +25,12 @@ pub struct DiscoverError {
 #[non_exhaustive]
 pub enum ReadError {
     Io(io::Error),
-    TooLarge { limit: u64 },
+    TooLarge {
+        limit: u64,
+    },
     InvalidOptions(&'static str),
     Format(LineErrorKind),
+    #[cfg(feature = "native-database")]
     Database(rusqlite::Error),
 }
 
@@ -68,6 +71,7 @@ impl fmt::Display for ReadError {
             Self::TooLarge { limit } => write!(f, "session exceeds {limit} byte limit"),
             Self::InvalidOptions(msg) => write!(f, "invalid read options: {msg}"),
             Self::Format(kind) => write!(f, "invalid session format: {kind:?}"),
+            #[cfg(feature = "native-database")]
             Self::Database(_) => write!(f, "cannot read session database"),
         }
     }
@@ -76,6 +80,7 @@ impl std::error::Error for ReadError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(e) => Some(e),
+            #[cfg(feature = "native-database")]
             Self::Database(e) => Some(e),
             _ => None,
         }

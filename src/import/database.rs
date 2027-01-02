@@ -2,12 +2,6 @@ mod opencode;
 use super::*;
 use rusqlite::{Connection, OpenFlags};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct DatabaseSession {
-    pub id: String,
-    pub title: Option<String>,
-    pub cwd: Option<String>,
-}
 fn open(agent: Agent, path: &Path, opts: &ReadOptions) -> Result<Connection, ImportError> {
     if !matches!(
         agent,

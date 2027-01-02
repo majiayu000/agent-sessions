@@ -187,7 +187,7 @@ pub(super) fn import(
             include: opts.include,
             ..Default::default()
         };
-        adapters::cursor_cli_prompt(native, &mut p)?;
+        super::cursor_prompt::cursor_cli_prompt(native, &mut p)?;
         let mut src = sources.clone();
         src.push(ImportSource::DatabaseRow {
             table: "blobs".into(),

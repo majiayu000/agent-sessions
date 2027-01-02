@@ -1,6 +1,7 @@
+#[cfg(feature = "native-database")]
+use agent_sessions::import_database;
 use agent_sessions::{
-    Agent, Event, EventKinds, ImportSource, ReadOptions, Role, SessionImport, import_database,
-    import_session_from,
+    Agent, Event, EventKinds, ImportSource, ReadOptions, Role, SessionImport, import_session_from,
 };
 use serde_json::{Value, json};
 use std::io::Cursor;
@@ -93,6 +94,7 @@ fn native_parent_wins_but_missing_native_keys_do_not_guess() {
 }
 
 #[test]
+#[cfg(feature = "native-database")]
 fn sqlite_preserves_native_reply_links_and_sources() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("opencode.db");

@@ -13,6 +13,43 @@ usage, metadata and native content as typed events with timestamps and source of
 to build usage reports, searchable archives or other tools that need to trace
 an event back to its original record.
 
+### Dependency profiles
+
+Full native database imports are enabled by default. For Claude/Codex JSONL
+project discovery, bounded metadata reads, and other JSON/JSONL exports, opt
+out of the optional native database backend. These examples refer to a source
+checkout containing this feature split; published 0.5.0 does not have the
+`native-database` switch:
+
+```toml
+agent-sessions = { path = "../agent-sessions", default-features = false }
+```
+
+This removes the SQLite, Protobuf and zstd backend dependencies (including the
+Cursor CLI base64 adapter). `Roots`, discovery, streaming readers, transcript
+projection and JSON/JSONL snapshot import retain their normal behavior. Native
+database imports for OpenCode, Cursor, Goose, Hermes, ZCode, Cursor CLI, Zed,
+Warp and Crush require the default `native-database` feature. Without it,
+the database import/list functions and database-only agent readers return
+an explicit invalid-options error, not an empty successful import. The
+`DatabaseSession` descriptor remains available; `ReadError::Database` and its
+concrete rusqlite error are available when the feature is enabled.
+`NATIVE_DATABASE_ENABLED` reports this build-time capability.
+
+**Compatibility:** earlier builds had no optional features, so
+`default-features = false` still included the native database stack. To keep
+the previous native database behavior when opting out of defaults, explicitly
+restore the feature (or remove `default-features = false`):
+
+```toml
+agent-sessions = { path = "../agent-sessions", default-features = false, features = ["native-database"] }
+```
+
+This feature split affects previously default-disabled callers that use native
+database imports or match `ReadError::Database`. Ordinary/default consumers
+retain the full API and dependencies. Cargo features are additive: another
+dependency enabling the backend will include it in the unified build.
+
 [crates.io](https://crates.io/crates/agent-sessions) ·
 [API docs](https://docs.rs/agent-sessions) ·
 [Claude Code & Codex JSONL format reference](https://github.com/majiayu000/agent-sessions/blob/main/docs/formats.md) ·
