@@ -1,11 +1,42 @@
 //! OpenCode v2's authoritative split rows. Both foreign keys must agree.
 use super::*;
 use crate::parser::tally;
+use std::borrow::Cow;
 
 pub(super) struct Part {
     pub ordinal: i64,
     pub data: Value,
     pub valid: bool,
+}
+
+/// When payloads are unselected only local row presence is needed: the
+/// assistant envelope still distinguishes an empty message from split content.
+#[derive(Default)]
+pub(super) struct PartRows {
+    pub present: bool,
+    pub rows: Vec<Part>,
+}
+
+// The same SQLite text conversion as Row::get::<String>, without allocating
+// valid UTF-8. Delegate failures to Row::get so column/type/UTF-8 diagnostics
+// remain exactly the native rusqlite error.
+fn text_column<'a>(row: &'a rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Cow<'a, str>> {
+    match row.get_ref(index)?.as_str() {
+        Ok(text) => Ok(Cow::Borrowed(text)),
+        Err(_) => row.get::<_, String>(index).map(Cow::Owned),
+    }
+}
+
+fn optional_text_column<'a>(
+    row: &'a rusqlite::Row<'_>,
+    index: usize,
+) -> rusqlite::Result<Option<Cow<'a, str>>> {
+    match row.get_ref(index)?.as_str_or_null() {
+        Ok(text) => Ok(text.map(Cow::Borrowed)),
+        Err(_) => row
+            .get::<_, Option<String>>(index)
+            .map(|text| text.map(Cow::Owned)),
+    }
 }
 
 impl Part {
@@ -77,7 +108,7 @@ pub(super) fn load(
     opts: &ReadOptions,
     materialize: bool,
     summary: &mut ReadSummary,
-) -> Result<Vec<Part>, ImportError> {
+) -> Result<PartRows, ImportError> {
     let mut stmt = conn
         .prepare_cached(
             "SELECT session_id,ordinal,type,call_id,CASE WHEN session_id=?2 THEN length(CAST(data AS BLOB)) ELSE NULL END,
@@ -98,7 +129,7 @@ pub(super) fn load(
                 LineErrorKind::InvalidField("duplicate OpenCode part ordinal".into()).into(),
             );
         }
-        let owner: Option<String> = row.get(0).map_err(ReadError::Database)?;
+        let owner = optional_text_column(row, 0).map_err(ReadError::Database)?;
         if owner.as_deref() != Some(session) {
             tally(&mut summary.unknown_types, "opencode:session_part:foreign");
             continue;
@@ -112,17 +143,12 @@ pub(super) fn load(
             return Err(LineErrorKind::TooLong.into());
         }
         if !materialize {
-            let kind: String = row.get(2).map_err(ReadError::Database)?;
-            if !matches!(kind.as_str(), "text" | "reasoning" | "tool") {
+            let kind = text_column(row, 2).map_err(ReadError::Database)?;
+            if !matches!(kind.as_ref(), "text" | "reasoning" | "tool") {
                 tally(&mut summary.unknown_types, &format!("opencode:part:{kind}"));
             }
             // Metadata/usage-only reads still validate row identity and budget,
             // but do not load or parse the unselected part payload.
-            parts.push(Part {
-                ordinal,
-                data: Value::Null,
-                valid: true,
-            });
             continue;
         }
         let blob = row.get_ref(5).map_err(ReadError::Database)?;
@@ -130,9 +156,9 @@ pub(super) fn load(
             .as_blob()
             .map_err(|_| LineErrorKind::InvalidField("session_part.data".into()))?;
         let data: Value = serde_json::from_slice(bytes).map_err(|_| LineErrorKind::InvalidJson)?;
-        let kind: String = row.get(2).map_err(ReadError::Database)?;
-        let call: Option<String> = row.get(3).map_err(ReadError::Database)?;
-        let valid = data.get("type").and_then(Value::as_str) == Some(&kind)
+        let kind = text_column(row, 2).map_err(ReadError::Database)?;
+        let call = optional_text_column(row, 3).map_err(ReadError::Database)?;
+        let valid = data.get("type").and_then(Value::as_str) == Some(kind.as_ref())
             && call.as_deref().is_none_or(|id| {
                 kind == "tool" && data.get("id").and_then(Value::as_str) == Some(id)
             });
@@ -145,5 +171,8 @@ pub(super) fn load(
             valid,
         });
     }
-    Ok(parts)
+    Ok(PartRows {
+        present: previous.is_some(),
+        rows: parts,
+    })
 }
