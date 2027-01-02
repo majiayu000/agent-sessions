@@ -1,6 +1,8 @@
+#[cfg(feature = "native-database")]
+use agent_sessions::import_database;
 use agent_sessions::{
     Agent, Event, EventKinds, ImportError, LineErrorKind, ReadError, ReadOptions, SessionImport,
-    ToolArgs, import_database, import_session_from,
+    ToolArgs, import_session_from,
 };
 use serde_json::{Value, json};
 use std::io::Cursor;
@@ -72,6 +74,7 @@ fn non_null_wrong_shapes_still_fail_only_when_selected() {
 }
 
 #[test]
+#[cfg(feature = "native-database")]
 fn hermes_exports_match_sqlite_nulls() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("state.db");

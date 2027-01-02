@@ -1,7 +1,12 @@
 //! Snapshot imports for native JSON, patch-based JSONL, and read-only databases.
 //! JSON pointers / database row keys are retained instead of fabricated byte offsets.
+#[cfg(feature = "native-database")]
 mod crush;
+#[cfg(feature = "native-database")]
 mod cursor_cli;
+#[cfg(any(feature = "native-database", test))]
+mod cursor_prompt;
+#[cfg(feature = "native-database")]
 mod database;
 mod grok;
 mod kimi_records;
@@ -9,6 +14,7 @@ mod kimi_v2;
 mod opencode_files;
 mod openhands;
 mod replay;
+#[cfg(feature = "native-database")]
 mod warp;
 use crate::parser::{Parsed, State, tally};
 use crate::*;
@@ -23,6 +29,7 @@ use std::{
 
 // ProtoJSON cannot carry unknown wire fields. Preserve a diagnostic while
 // returning known events, so a new field cannot look like a fully supported import.
+#[cfg(feature = "native-database")]
 pub(super) fn note_protobuf(message: &prost_reflect::DynamicMessage, summary: &mut ReadSummary) {
     fn visit(value: &prost_reflect::Value, summary: &mut ReadSummary) {
         match value {
@@ -131,6 +138,10 @@ pub fn import_session(
     path: &Path,
     opts: &ReadOptions,
 ) -> Result<SessionImport, ImportError> {
+    #[cfg(not(feature = "native-database"))]
+    if agent.database_only() {
+        return Err(database_disabled().into());
+    }
     if agent == Agent::OpenHands {
         return openhands::import(path, opts);
     }
@@ -277,10 +288,10 @@ fn import_session_source<R: BufRead>(
             summary: reader.finish(),
         });
     }
-    if matches!(
-        agent,
-        Agent::Cursor | Agent::ZCode | Agent::CursorCli | Agent::Warp | Agent::Crush
-    ) {
+    if agent.database_only() {
+        #[cfg(not(feature = "native-database"))]
+        return Err(database_disabled().into());
+        #[cfg(feature = "native-database")]
         return Err(ReadError::InvalidOptions(
             "this agent requires import_database with a native session ID",
         )
@@ -704,4 +715,42 @@ pub(crate) fn record_source(r: &RawRecord) -> ImportSource {
         event_index: 0,
     })
 }
-pub use database::{DatabaseSession, import_database, list_database_sessions};
+/// A native database session descriptor. Available in all feature profiles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DatabaseSession {
+    pub id: String,
+    pub title: Option<String>,
+    pub cwd: Option<String>,
+}
+
+#[cfg(feature = "native-database")]
+pub use database::{import_database, list_database_sessions};
+
+/// Whether the native SQLite/Protobuf/compressed database backend is compiled in.
+pub const NATIVE_DATABASE_ENABLED: bool = cfg!(feature = "native-database");
+
+#[cfg(not(feature = "native-database"))]
+pub(crate) fn database_disabled() -> ReadError {
+    ReadError::InvalidOptions("native database support requires the native-database feature")
+}
+
+/// Native database enumeration is unavailable without the native-database feature.
+#[cfg(not(feature = "native-database"))]
+pub fn list_database_sessions(
+    _agent: Agent,
+    _path: &Path,
+    _opts: &ReadOptions,
+) -> Result<Vec<DatabaseSession>, ImportError> {
+    Err(database_disabled().into())
+}
+
+/// Native database import is unavailable without the native-database feature.
+#[cfg(not(feature = "native-database"))]
+pub fn import_database(
+    _agent: Agent,
+    _path: &Path,
+    _id: &str,
+    _opts: &ReadOptions,
+) -> Result<SessionImport, ImportError> {
+    Err(database_disabled().into())
+}

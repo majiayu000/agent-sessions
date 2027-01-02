@@ -1,6 +1,8 @@
+#[cfg(feature = "native-database")]
+use agent_sessions::import_database;
 use agent_sessions::{
     Agent, Event, EventKinds, ImportError, ImportedEvent, LineErrorKind, ReadError, ReadOptions,
-    SessionImport, import_database, import_session_from,
+    SessionImport, import_session_from,
 };
 use serde_json::{Value, json};
 
@@ -186,6 +188,7 @@ fn malformed_selected_result_parts_remain_strict_but_scalar_outputs_are_retained
 }
 
 #[test]
+#[cfg(feature = "native-database")]
 fn zcode_database_call_only_keeps_identity_even_with_missing_result() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("synthetic.sqlite");

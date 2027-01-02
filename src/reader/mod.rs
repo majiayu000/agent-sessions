@@ -30,6 +30,10 @@ pub struct SessionReader<R = BufReader<File>> {
 }
 
 pub fn read(file: &SessionFile, opts: &ReadOptions) -> Result<SessionReader, ReadError> {
+    #[cfg(not(feature = "native-database"))]
+    if file.agent.database_only() {
+        return Err(crate::import::database_disabled());
+    }
     opts.validate()?;
     let source = File::open(&file.path).map_err(ReadError::Io)?;
     let metadata = source.metadata().map_err(ReadError::Io)?;
@@ -50,6 +54,10 @@ pub fn read_from<R: BufRead>(
     source: R,
     opts: &ReadOptions,
 ) -> Result<SessionReader<R>, ReadError> {
+    #[cfg(not(feature = "native-database"))]
+    if agent.database_only() {
+        return Err(crate::import::database_disabled());
+    }
     opts.validate()?;
     if !agent.streaming() {
         return Err(ReadError::InvalidOptions(

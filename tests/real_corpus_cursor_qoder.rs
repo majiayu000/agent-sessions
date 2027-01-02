@@ -6,6 +6,7 @@
 use agent_sessions::*;
 use serde_json::{Value, json};
 use std::io::Cursor;
+#[cfg(feature = "native-database")]
 use std::path::Path;
 
 fn texts(result: &SessionImport) -> Vec<(Role, &str)> {
@@ -18,6 +19,7 @@ fn texts(result: &SessionImport) -> Vec<(Role, &str)> {
         })
         .collect()
 }
+#[cfg(feature = "native-database")]
 fn tools(result: &SessionImport) -> Vec<&str> {
     result
         .events
@@ -28,6 +30,7 @@ fn tools(result: &SessionImport) -> Vec<&str> {
         })
         .collect()
 }
+#[cfg(feature = "native-database")]
 fn contents<'a>(result: &'a SessionImport, kind: &str) -> Vec<&'a Value> {
     result
         .events
@@ -39,6 +42,7 @@ fn contents<'a>(result: &'a SessionImport, kind: &str) -> Vec<&'a Value> {
         .collect()
 }
 
+#[cfg(feature = "native-database")]
 fn pb_varint(mut n: u64) -> Vec<u8> {
     let mut v = Vec::new();
     while n >= 128 {
@@ -48,22 +52,26 @@ fn pb_varint(mut n: u64) -> Vec<u8> {
     v.push(n as u8);
     v
 }
+#[cfg(feature = "native-database")]
 fn pb_bytes(tag: u64, data: &[u8]) -> Vec<u8> {
     let mut v = pb_varint(tag << 3 | 2);
     v.extend(pb_varint(data.len() as u64));
     v.extend(data);
     v
 }
+#[cfg(feature = "native-database")]
 fn pb_bool(tag: u64) -> Vec<u8> {
     let mut v = pb_varint(tag << 3);
     v.push(1);
     v
 }
+#[cfg(feature = "native-database")]
 fn hex(v: &[u8]) -> String {
     v.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// A Cursor Agent CLI `store.db` with the given root blob id and blobs.
+#[cfg(feature = "native-database")]
 fn cursor_cli_store(dir: &Path, root_id: &str, blobs: &[(u8, Vec<u8>)]) -> std::path::PathBuf {
     let path = dir.join("store.db");
     let db = rusqlite::Connection::open(&path).unwrap();
@@ -89,6 +97,7 @@ fn cursor_cli_store(dir: &Path, root_id: &str, blobs: &[(u8, Vec<u8>)]) -> std::
 // (`writes_voice_call_utterances`, bool) and may carry voice-call utterances
 // (field 43, text-bearing). The flag is metadata; utterances stay native Content.
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_cli_voice_call_state_fields_are_known() {
     let dir = tempfile::tempdir().unwrap();
     let user = pb_bytes(1, "问".as_bytes());
@@ -118,6 +127,7 @@ fn cursor_cli_voice_call_state_fields_are_known() {
 // Tool variants dropped from the 2026.10.22 definitions (e.g. Pi tools,
 // ToolCall field 61) still occur in older checkpoints and must stay decoded.
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_cli_tool_variants_removed_upstream_still_decode() {
     let dir = tempfile::tempdir().unwrap();
     let args = pb_bytes(1, b"p");
@@ -139,6 +149,7 @@ fn cursor_cli_tool_variants_removed_upstream_still_decode() {
 // A store the CLI created but never checkpointed keeps the default empty
 // `latestRootBlobId`; its prompt blobs are unreachable and are not history.
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_cli_store_without_checkpoint_is_empty_not_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let prompt = serde_json::to_vec(&json!({"role":"system","content":"context"})).unwrap();
@@ -161,12 +172,14 @@ fn cursor_cli_store_without_checkpoint_is_empty_not_an_error() {
 // Cursor IDE rebuilds bubbles from agent conversation state with
 // `createdAt: ""` (no recorded time). That is an absent timestamp.
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_ide_bubble_with_empty_created_at_has_no_timestamp() {
     for blank in ["", " \t"] {
         assert_cursor_ide_bubble_has_no_timestamp(blank);
     }
 }
 
+#[cfg(feature = "native-database")]
 fn assert_cursor_ide_bubble_has_no_timestamp(blank: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.vscdb");
@@ -257,6 +270,7 @@ fn qoder_explicit_active_leaf_stays_unknown() {
 }
 
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_cli_ai_sdk_typed_tool_outputs_preserve_text_and_error() {
     let dir = tempfile::tempdir().unwrap();
     // Root checkpoint's prompt references are field 1. These synthetic AI SDK
@@ -319,6 +333,7 @@ fn cursor_cli_ai_sdk_typed_tool_outputs_preserve_text_and_error() {
 }
 
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_cli_typed_output_preserves_legacy_and_unknown_payloads() {
     let dir = tempfile::tempdir().unwrap();
     let samples = [
@@ -421,6 +436,7 @@ fn cursor_cli_typed_output_preserves_legacy_and_unknown_payloads() {
 }
 
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_cli_mixed_prompt_keeps_native_content_and_tool_order() {
     let dir = tempfile::tempdir().unwrap();
     let blocks = json!([
@@ -474,6 +490,7 @@ fn cursor_cli_mixed_prompt_keeps_native_content_and_tool_order() {
     }
 }
 
+#[cfg(feature = "native-database")]
 fn cursor_cli_checkpoint_projection(
     mask: EventKinds,
     call: serde_json::Value,
@@ -502,6 +519,7 @@ fn cursor_cli_checkpoint_projection(
 }
 
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_cli_checkpoint_call_only_skips_unselected_result_validation() {
     cursor_cli_checkpoint_projection(
         EventKinds::TOOL_CALL,
@@ -511,6 +529,7 @@ fn cursor_cli_checkpoint_call_only_skips_unselected_result_validation() {
 }
 
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_cli_checkpoint_result_only_skips_unselected_call_validation() {
     cursor_cli_checkpoint_projection(
         EventKinds::TOOL_RESULT,
@@ -520,6 +539,7 @@ fn cursor_cli_checkpoint_result_only_skips_unselected_call_validation() {
 }
 
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_cli_checkpoint_message_only_skips_unselected_tool_validation() {
     cursor_cli_checkpoint_projection(
         EventKinds::MESSAGE,
@@ -529,6 +549,7 @@ fn cursor_cli_checkpoint_message_only_skips_unselected_tool_validation() {
 }
 
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_cli_checkpoint_valid_projection_matches_full_events() {
     let dir = tempfile::tempdir().unwrap();
     let prompt = serde_json::to_vec(&json!({"role":"assistant","content":[
@@ -572,6 +593,7 @@ fn cursor_cli_checkpoint_valid_projection_matches_full_events() {
 }
 
 #[test]
+#[cfg(feature = "native-database")]
 fn cursor_cli_user_start_time_is_preserved_on_selected_events() {
     // started_at_ms is optional uint64 field 25 on UserMessage; field 2 on AssistantMessage.
     for time in [Some(1_700_000_000_123_u64), Some(0), None] {

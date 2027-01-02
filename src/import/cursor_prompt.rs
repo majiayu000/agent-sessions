@@ -1,5 +1,8 @@
 //! Cursor CLI checkpoint prompt messages using AI SDK ModelMessage parts.
-use super::*;
+use crate::adapters::{api_message, call, result};
+use crate::parser::{Parsed, required, string};
+use crate::{Event, EventKinds, LineErrorKind, Role, ToolResult};
+use serde_json::Value;
 
 // AI SDK messages stored by Cursor's checkpoint compactor. Tool bodies must be
 // removed from prose before projection; the original argument/result stays intact.

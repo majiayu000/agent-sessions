@@ -34,7 +34,8 @@ pub enum Agent {
 }
 
 impl Agent {
-    /// Sources implemented by this version. See docs/support.md for format scope.
+    /// Format identifiers implemented by this version. Native database adapters
+    /// additionally require the native-database feature. See docs/support.md.
     pub const SUPPORTED: &'static [Self] = &[
         Self::ClaudeCode,
         Self::Codex,
@@ -65,6 +66,13 @@ impl Agent {
         Self::Crush,
         Self::OpenHands,
     ];
+
+    pub(crate) fn database_only(self) -> bool {
+        matches!(
+            self,
+            Self::Cursor | Self::ZCode | Self::CursorCli | Self::Warp | Self::Crush
+        )
+    }
 
     pub(crate) fn streaming(self) -> bool {
         matches!(

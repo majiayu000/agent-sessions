@@ -13,14 +13,20 @@ keywords = ["claude-code", "codex", "sessions", "jsonl", "parser"]
 categories = ["parser-implementations", "development-tools"]
 exclude = ["PLAN.md", "fuzz/**", ".github/**", "docs/delivery/**", "docs/research/**"]
 
+[features]
+# Full native imports remain the default. JSON/JSONL discovery/readers and
+# non-database snapshot exports need none of the native database backend stack.
+default = ["native-database"]
+native-database = ["dep:rusqlite", "dep:prost-reflect", "dep:zstd", "dep:base64"]
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 memchr = "2"
-rusqlite = { version = "0.41.1", features = ["bundled", "fallible_uint"] }
-prost-reflect = { version = "0.16", features = ["serde"] }
-zstd = "0.13"
-base64 = "0.22"
+rusqlite = { version = "0.41.1", features = ["bundled", "fallible_uint"], optional = true }
+prost-reflect = { version = "0.16", features = ["serde"], optional = true }
+zstd = { version = "0.13", optional = true }
+base64 = { version = "0.22", optional = true }
 jiff = { version = "0.2", default-features = false, features = ["std", "serde"] }
 
 [dev-dependencies]
@@ -28,3 +34,49 @@ tempfile = "3"
 
 [lints.rust]
 unsafe_code = "forbid"
+
+# These targets intentionally exercise native database fixtures.
+
+[[test]]
+name = "crush"
+required-features = ["native-database"]
+
+[[test]]
+name = "cursor_cli_shell_result"
+required-features = ["native-database"]
+
+[[test]]
+name = "cursor_namespace"
+required-features = ["native-database"]
+
+[[test]]
+name = "cursor_prompt_owned"
+required-features = ["native-database"]
+
+[[test]]
+name = "opencode_v2"
+required-features = ["native-database"]
+
+[[test]]
+name = "opencode_v2_assistant"
+required-features = ["native-database"]
+
+[[test]]
+name = "opencode_v2_unselected_parts"
+required-features = ["native-database"]
+
+[[test]]
+name = "sqlite_length_contract"
+required-features = ["native-database"]
+
+[[test]]
+name = "warp_exit_status"
+required-features = ["native-database"]
+
+[[test]]
+name = "zcode_timeline_projection"
+required-features = ["native-database"]
+
+[[test]]
+name = "native_e2e"
+required-features = ["native-database"]
