@@ -3,6 +3,8 @@
 //! alone: older databases can have a table by that name without seq.
 use super::*;
 use serde_json::json;
+mod assistant;
+mod parts;
 
 enum Layout {
     Legacy,
@@ -137,23 +139,7 @@ pub(super) fn import(
         result,
     );
 
-    // Only the native message row is projected here, not assistant parts,
-    // tools or their usage. Even orphan parts must not look like a clean import.
-    if has_table(conn, "session_part")? {
-        let parts: u64 = conn
-            .query_row(
-                "SELECT count(*) FROM session_part WHERE session_id=?1",
-                [id],
-                |r| r.get(0),
-            )
-            .map_err(ReadError::Database)?;
-        if parts != 0 {
-            result
-                .summary
-                .unknown_types
-                .insert("opencode:session_part".into(), parts);
-        }
-    }
+    let has_parts = parts::available(conn, id, &mut result.summary)?;
 
     // A native primary-key lookup also catches ambiguous provenance in
     // snapshots copied without constraints, even across session boundaries.
@@ -181,9 +167,28 @@ pub(super) fn import(
             return Err(LineErrorKind::TooLong.into());
         }
 
-        let mut p = project(row, &kind, seq, opts.include)?;
-        p.message_id = Some(key.clone());
-        append(p, &state, vec![source("session_message", &key)], result);
+        if kind == "assistant" {
+            let split = if has_parts {
+                parts::load(
+                    conn,
+                    id,
+                    &key,
+                    opts,
+                    assistant::wants_parts(opts),
+                    &mut result.summary,
+                )?
+            } else {
+                Vec::new()
+            };
+            assistant::project(row, &key, seq, &split, opts, &state, result)?;
+        } else {
+            if has_parts {
+                parts::unhandled(conn, &key, &mut result.summary)?;
+            }
+            let mut p = project(row, &kind, seq, opts.include)?;
+            p.message_id = Some(key.clone());
+            append(p, &state, vec![source("session_message", &key)], result);
+        }
         result.summary.lines += 1;
     }
     Ok(())
@@ -213,19 +218,8 @@ fn project(
     if !(p.wants(EventKinds::CONTENT) || (role.is_some() && p.wants(EventKinds::MESSAGE))) {
         return Ok(p);
     }
-    let created: i64 = row.get(3).map_err(ReadError::Database)?;
-    p.at = Some(
-        Timestamp::from_millisecond(created)
-            .map_err(|_| LineErrorKind::InvalidField("time_created".into()))?,
-    );
-    let blob = row.get_ref(5).map_err(ReadError::Database)?;
-    let bytes = blob
-        .as_blob()
-        .map_err(|_| LineErrorKind::InvalidField("session_message.data".into()))?;
-    let data: Value = serde_json::from_slice(bytes).map_err(|_| LineErrorKind::InvalidJson)?;
-    if !data.is_object() {
-        return Err(LineErrorKind::InvalidField("session_message.data".into()).into());
-    }
+    let (at, data) = decode(row)?;
+    p.at = Some(at);
     if let Some(role) = role
         && p.wants(EventKinds::MESSAGE)
     {
@@ -255,4 +249,19 @@ fn project(
         );
     }
     Ok(p)
+}
+
+fn decode(row: &rusqlite::Row<'_>) -> Result<(Timestamp, Value), ImportError> {
+    let created: i64 = row.get(3).map_err(ReadError::Database)?;
+    let at = Timestamp::from_millisecond(created)
+        .map_err(|_| LineErrorKind::InvalidField("time_created".into()))?;
+    let blob = row.get_ref(5).map_err(ReadError::Database)?;
+    let bytes = blob
+        .as_blob()
+        .map_err(|_| LineErrorKind::InvalidField("session_message.data".into()))?;
+    let data: Value = serde_json::from_slice(bytes).map_err(|_| LineErrorKind::InvalidJson)?;
+    if !data.is_object() {
+        return Err(LineErrorKind::InvalidField("session_message.data".into()).into());
+    }
+    Ok((at, data))
 }
