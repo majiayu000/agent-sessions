@@ -138,16 +138,17 @@ pub(super) fn project(
     if conflict {
         return Ok(());
     }
-    let blocks: Vec<_> = if split.is_empty() {
-        inline.iter().map(|v| (v, None)).collect()
+    // The projector needs repeated borrowed traversal, not an owned table
+    // of references for each message. Preserve native part order/filtering.
+    if split.is_empty() {
+        project_blocks(&ctx, inline.iter().map(|v| (v, None)), out)
     } else {
-        split
-            .iter()
-            .filter(|p| p.valid)
-            .map(|p| (&p.data, Some(p)))
-            .collect()
-    };
-    project_blocks(&ctx, &blocks, out)
+        project_blocks(
+            &ctx,
+            split.iter().filter(|p| p.valid).map(|p| (&p.data, Some(p))),
+            out,
+        )
+    }
 }
 
 fn project_usage(data: &Value, key: &str, p: &mut Parsed) -> Result<(), LineErrorKind> {
@@ -208,16 +209,16 @@ fn project_usage(data: &Value, key: &str, p: &mut Parsed) -> Result<(), LineErro
     Ok(())
 }
 
-fn project_blocks(
+fn project_blocks<'a>(
     ctx: &Context<'_>,
-    blocks: &[(&Value, Option<&parts::Part>)],
+    blocks: impl Iterator<Item = (&'a Value, Option<&'a parts::Part>)> + Clone,
     out: &mut SessionImport,
 ) -> Result<(), ImportError> {
     let mut text = String::new();
     let mut segments = Vec::new();
     let mut sources = ctx.sources(None);
     let mut message = ctx.parsed();
-    for (b, part) in blocks {
+    for (b, part) in blocks.clone() {
         match b.get("type").and_then(Value::as_str) {
             Some("text") => {
                 if message.wants(EventKinds::MESSAGE) {
@@ -261,7 +262,7 @@ fn project_blocks(
         return Ok(());
     }
     let mut counts = HashMap::new();
-    for (b, _) in blocks {
+    for (b, _) in blocks.clone() {
         if b.get("type").and_then(Value::as_str) == Some("tool")
             && let Some(id) = b.get("id").and_then(Value::as_str)
         {
@@ -286,7 +287,7 @@ fn project_blocks(
         // The native message timestamp is the provenance fallback. When the
         // tool itself recorded the event time, use that instead.
         let events = std::mem::take(&mut p.events);
-        ctx.emit(p, ctx.sources(*part), out);
+        ctx.emit(p, ctx.sources(part), out);
         for (slot, event) in events {
             let mut projection = ctx.parsed();
             let field = if matches!(event, Event::ToolCall(_)) {
@@ -302,7 +303,7 @@ fn project_blocks(
                 projection.at = Some(time);
             }
             projection.emit(slot, event);
-            ctx.emit(projection, ctx.sources(*part), out);
+            ctx.emit(projection, ctx.sources(part), out);
         }
     }
     Ok(())

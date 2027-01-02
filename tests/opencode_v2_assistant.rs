@@ -367,3 +367,93 @@ fn recorded_partial_usage_does_not_attest_step_completion() {
             .any(|e| matches!(e.value, Event::ToolResult(_)))
     );
 }
+
+#[test]
+fn repeated_borrowed_traversals_preserve_text_order_tool_identity_and_masks() {
+    let mut parts = Vec::new();
+    for i in 0..128 {
+        parts.push(json!({"type":"text","text":format!("part{i}")}));
+        parts.push(json!({"type":"reasoning","text":"not message text"}));
+        parts.push(json!({"type":"tool","id":format!("id{i}"),"name":"fixture",
+            "state":{"status":"completed","input":{"i":i},"content":[{"type":"text","text":format!("result{i}")}]}}));
+    }
+    // A later duplicate invalidates both typed tool records, not the text
+    // segments or the order of the other tools.
+    parts.push(parts[2].clone());
+    for (split, inline) in [
+        (parts.as_slice(), &[][..]),
+        (&[][..], parts.as_slice()),
+        (parts.as_slice(), parts.as_slice()),
+    ] {
+        let path = fixture(split, inline, "", true);
+        let before = std::fs::read(&path).unwrap();
+        let full = import_database(Agent::OpenCode, &path, "a", &ReadOptions::default()).unwrap();
+        let text = (0..128)
+            .map(|i| format!("part{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let messages: Vec<_> = full
+            .events
+            .iter()
+            .filter_map(|e| match &e.value {
+                Event::Message(m) => Some(m),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].text, text);
+        assert_eq!(messages[0].text_segments.len(), 128);
+        for (i, range) in messages[0].text_segments.iter().enumerate() {
+            assert_eq!(&text[range.clone()], format!("part{i}"));
+        }
+        let calls: Vec<_> = full
+            .events
+            .iter()
+            .filter_map(|e| match &e.value {
+                Event::ToolCall(c) => c.id.as_deref(),
+                _ => None,
+            })
+            .collect();
+        let results: Vec<_> = full
+            .events
+            .iter()
+            .filter_map(|e| match &e.value {
+                Event::ToolResult(r) => r.call_id.as_deref(),
+                _ => None,
+            })
+            .collect();
+        let expected: Vec<_> = (1..128).map(|i| format!("id{i}")).collect();
+        assert_eq!(calls, expected);
+        assert_eq!(results, expected);
+        assert_eq!(
+            full.summary.unknown_types.get("opencode:tool:ambiguous_id"),
+            Some(&2)
+        );
+        for (mask, tag) in [
+            (EventKinds::MESSAGE, "Message"),
+            (EventKinds::TOOL_CALL, "ToolCall"),
+            (EventKinds::TOOL_RESULT, "ToolResult"),
+            (EventKinds::USAGE, "Usage"),
+            (EventKinds::CONTENT, "Content"),
+        ] {
+            let view = import_database(
+                Agent::OpenCode,
+                &path,
+                "a",
+                &ReadOptions {
+                    include: mask,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let expected: Vec<_> = full
+                .events
+                .iter()
+                .filter(|e| serde_json::to_value(&e.value).unwrap().get(tag).is_some())
+                .cloned()
+                .collect();
+            assert_eq!(view.events, expected, "{tag}");
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+}
