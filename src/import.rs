@@ -143,6 +143,17 @@ pub fn import_session(
             .and_then(Path::file_name)
             .is_some_and(|name| name == "session"))
     .then_some((path, opts));
+    let legacy_budget_error =
+        legacy_opencode.is_some_and(|(_, options)| options.stop_at_byte.is_none());
+    let (source, opts) = open_snapshot(path, opts, legacy_budget_error)?;
+    import_session_source(agent, source, &opts, legacy_opencode)
+}
+
+fn open_snapshot(
+    path: &Path,
+    opts: &ReadOptions,
+    legacy_budget_error: bool,
+) -> Result<(BufReader<File>, ReadOptions), ImportError> {
     let file = File::open(path).map_err(ReadError::Io)?;
     let mut opts = opts.clone();
     if opts.stop_at_byte.is_none() {
@@ -151,15 +162,15 @@ pub fn import_session(
     if let (Some(end), Some(limit)) = (opts.stop_at_byte, opts.max_file_bytes)
         && end > limit
     {
-        // Before the document is available, keep the native-storage budget
-        // error on paths that may contain a legacy entry.
-        if legacy_opencode.is_some_and(|(_, options)| options.stop_at_byte.is_none()) {
+        // Before the document is available, preserve the native-storage budget error.
+        if legacy_budget_error {
             return Err(StreamError::TooLarge { limit }.into());
         }
         return Err(ReadError::TooLarge { limit }.into());
     }
-    import_session_source(agent, BufReader::new(file), &opts, legacy_opencode)
+    Ok((BufReader::new(file), opts))
 }
+
 /// Reads one native session/export. Patch-based sources are replayed before events
 /// are returned, so old text and rewound messages cannot masquerade as final text.
 pub fn import_session_from<R: BufRead>(
@@ -168,6 +179,83 @@ pub fn import_session_from<R: BufRead>(
     opts: &ReadOptions,
 ) -> Result<SessionImport, ImportError> {
     import_session_source(agent, source, opts, None)
+}
+
+fn imported_event(e: Located<Event>) -> ImportedEvent {
+    ImportedEvent {
+        sources: vec![ImportSource::Record(e.location)],
+        at: e.at,
+        timestamp_text: e.timestamp_text,
+        session_id: e.session_id,
+        message_id: e.message_id,
+        record_id: e.record_id,
+        value: e.value,
+    }
+}
+
+/// Imported events plus explicit raw message provenance. The ordinary
+/// [`SessionImport`] and its serialization are unchanged.
+#[derive(Debug, Default, Serialize)]
+#[non_exhaustive]
+pub struct SessionImportWithMessageProvenance {
+    pub events: Vec<WithMessageProvenance<ImportedEvent>>,
+    pub summary: ReadSummary,
+}
+
+impl SessionImportWithMessageProvenance {
+    fn unmarked(imported: SessionImport) -> Self {
+        Self {
+            events: imported
+                .events
+                .into_iter()
+                .map(|item| WithMessageProvenance {
+                    item,
+                    message_provenance: MessageProvenance::Unspecified,
+                })
+                .collect(),
+            summary: imported.summary,
+        }
+    }
+}
+
+/// Import an immutable file prefix with opt-in explicit message provenance.
+/// For non-Claude sources this preserves normal snapshot replay semantics and
+/// attaches unspecified provenance. No messages are removed.
+pub fn import_session_with_message_provenance(
+    agent: Agent,
+    path: &Path,
+    opts: &ReadOptions,
+) -> Result<SessionImportWithMessageProvenance, ImportError> {
+    if agent != Agent::ClaudeCode {
+        return import_session(agent, path, opts).map(SessionImportWithMessageProvenance::unmarked);
+    }
+    let (source, opts) = open_snapshot(path, opts, false)?;
+    import_session_from_with_message_provenance(agent, source, &opts)
+}
+
+/// Read one native session/export with explicit message provenance.
+pub fn import_session_from_with_message_provenance<R: BufRead>(
+    agent: Agent,
+    source: R,
+    opts: &ReadOptions,
+) -> Result<SessionImportWithMessageProvenance, ImportError> {
+    if agent != Agent::ClaudeCode {
+        return import_session_from(agent, source, opts)
+            .map(SessionImportWithMessageProvenance::unmarked);
+    }
+    let mut reader = read_from_with_message_provenance(agent, source, opts)?;
+    let mut events = Vec::new();
+    for event in reader.by_ref() {
+        let event = event?;
+        events.push(WithMessageProvenance {
+            item: imported_event(event.item),
+            message_provenance: event.message_provenance,
+        });
+    }
+    Ok(SessionImportWithMessageProvenance {
+        events,
+        summary: reader.finish(),
+    })
 }
 
 fn import_session_source<R: BufRead>(
@@ -182,15 +270,7 @@ fn import_session_source<R: BufRead>(
         let mut events = Vec::new();
         for e in reader.by_ref() {
             let e = e?;
-            events.push(ImportedEvent {
-                sources: vec![ImportSource::Record(e.location)],
-                at: e.at,
-                timestamp_text: e.timestamp_text,
-                session_id: e.session_id,
-                message_id: e.message_id,
-                record_id: e.record_id,
-                value: e.value,
-            });
+            events.push(imported_event(e));
         }
         return Ok(SessionImport {
             events,

@@ -260,3 +260,22 @@ pub fn project_transcript(agent: Agent, v: &Value) -> TranscriptProjection {
             });
     TranscriptProjection { message, meta, at }
 }
+
+/// Raw-aware transcript projection retaining explicit native message provenance.
+/// Uses precisely the same tolerant text, meta, role and visibility rules as
+/// [`project_transcript`]; an absent projected message has unspecified provenance.
+pub fn project_transcript_with_message_provenance(
+    agent: Agent,
+    v: &Value,
+) -> crate::WithMessageProvenance<TranscriptProjection> {
+    let item = project_transcript(agent, v);
+    let message_provenance = if item.message.as_ref().is_some_and(|m| m.role == Role::User) {
+        crate::provenance::classify(agent, v)
+    } else {
+        crate::MessageProvenance::Unspecified
+    };
+    crate::WithMessageProvenance {
+        item,
+        message_provenance,
+    }
+}

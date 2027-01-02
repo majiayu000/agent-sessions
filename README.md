@@ -51,6 +51,44 @@ Pi's current branch and context edits, and CodeBuddy fork/clear records while
 retaining the physical usage ledger. OpenCode's older session/message/part JSON
 tree is read through its session file with provenance for each contributing file.
 
+For Claude compaction summaries, opt in to explicit message provenance using
+`read_with_message_provenance`, `read_from_with_message_provenance`,
+`import_session_with_message_provenance` or
+`import_session_from_with_message_provenance`. Raw-Value transcript consumers can
+use `project_transcript_with_message_provenance`. These return the original event
+or projection paired with `MessageProvenance`, not a modified message shape.
+The only classified source is a Claude user message's top-level boolean
+`isCompactSummary`; neither false nor absent is proof of human authorship.
+Roles, meta/sidechain flags, ordering, and event masks are unchanged. Nothing
+is removed from an archive. For example, a caller may choose to skip explicitly
+marked summaries in its own user-role view:
+
+```rust
+use agent_sessions::{Agent, Event, ReadOptions, Role, read_from_with_message_provenance};
+use std::io::Cursor;
+
+let raw = concat!(
+    r#"{"type":"user","message":{"content":"summary"},"isCompactSummary":true}"#, "\n",
+    r#"{"type":"user","message":{"content":"prompt"}}"#, "\n",
+);
+let mut reader = read_from_with_message_provenance(
+    Agent::ClaudeCode, Cursor::new(raw.as_bytes()), &ReadOptions::default(),
+)?;
+let mut text = Vec::new();
+for entry in reader.by_ref() {
+    let entry = entry?;
+    if !entry.is_compact_summary()
+        && let Event::Message(message) = entry.item.value
+        && message.role == Role::User
+    {
+        text.push(message.text);
+    }
+}
+assert_eq!(text, ["prompt"]);
+assert!(reader.finish().is_supported());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 Real-client tests verify file side effects and newly persisted native sessions.
 See [verification](#verification) for current results and repeatable commands.
 
